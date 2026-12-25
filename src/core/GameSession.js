@@ -1,0 +1,179 @@
+import { LEVELS } from '../config/levels.js';
+import { SILHOUETTES } from '../config/silhouettes.js';
+import { COUNTDOWN, RULES } from '../config/settings.js';
+import { LevelManager } from '../gameplay/LevelManager.js';
+import { ScoreManager } from '../gameplay/ScoreManager.js';
+import { TargetStatus } from '../gameplay/Target.js';
+import { Emitter } from './Emitter.js';
+import { GameClock } from './GameClock.js';
+import { GameState, StateMachine } from './GameState.js';
+import { Random } from './Random.js';
+
+/**
+ * The complete rules of the game, with no knowledge of Canvas, DOM or audio.
+ *
+ * Events: state, countdown, spawn, hit, incorrect, missed, lifeLost.
+ * The caller drives it with update(deltaMs) and shoot(windowId).
+ */
+export class GameSession extends Emitter {
+  constructor({ levels = LEVELS, silhouettes = SILHOUETTES, randomSource } = {}) {
+    super();
+    this.silhouettes = silhouettes;
+    this.clock = new GameClock();
+    this.score = new ScoreManager();
+    this.level = new LevelManager({ levels, random: new Random(randomSource) });
+    this.machine = new StateMachine((change) => this.emit('state', change));
+    this.countdownElapsed = 0;
+    this.pausedFrom = null;
+  }
+
+  get state() {
+    return this.machine.current;
+  }
+
+  // --- Navigation -----------------------------------------------------------
+
+  openHowToPlay() {
+    return this.machine.go(GameState.HOW_TO_PLAY);
+  }
+
+  openSettings() {
+    return this.machine.go(GameState.SETTINGS);
+  }
+
+  goToMenu() {
+    return this.machine.go(GameState.MAIN_MENU);
+  }
+
+  /** Starts, or restarts, a run from level one with everything cleared. */
+  startNewGame() {
+    if (!this.machine.can(GameState.COUNTDOWN)) return false;
+    this.score.reset();
+    return this.#beginLevel(0);
+  }
+
+  startNextLevel() {
+    if (!this.machine.is(GameState.LEVEL_COMPLETE)) return false;
+    return this.#beginLevel(this.level.index + 1);
+  }
+
+  pause() {
+    if (!this.machine.is(GameState.PLAYING, GameState.COUNTDOWN)) return false;
+    this.pausedFrom = this.state;
+    return this.machine.go(GameState.PAUSED);
+  }
+
+  resume() {
+    if (!this.machine.is(GameState.PAUSED)) return false;
+    return this.machine.go(this.pausedFrom);
+  }
+
+  #beginLevel(index) {
+    this.clock.reset();
+    this.level.load(index);
+    this.score.highestLevel = Math.max(this.score.highestLevel, this.level.number);
+    this.countdownElapsed = 0;
+    this.pausedFrom = null;
+    this.machine.go(GameState.COUNTDOWN);
+    this.emit('countdown', { count: this.countdownNumber });
+    return true;
+  }
+
+  get countdownNumber() {
+    return COUNTDOWN.steps - Math.floor(this.countdownElapsed / COUNTDOWN.stepMs);
+  }
+
+  // --- Simulation -----------------------------------------------------------
+
+  update(deltaMs) {
+    if (this.machine.is(GameState.COUNTDOWN)) this.#updateCountdown(deltaMs);
+    else if (this.machine.is(GameState.PLAYING)) this.#updatePlaying(deltaMs);
+  }
+
+  #updateCountdown(deltaMs) {
+    const before = this.countdownNumber;
+    this.countdownElapsed += deltaMs;
+    const count = this.countdownNumber;
+    if (count <= 0) {
+      this.machine.go(GameState.PLAYING);
+      this.emit('countdown', { count: 0 });
+    } else if (count !== before) {
+      this.emit('countdown', { count });
+    }
+  }
+
+  #updatePlaying(deltaMs) {
+    this.clock.advance(deltaMs);
+    const { now } = this.clock;
+
+    for (const target of this.level.building.activeTargets) {
+      if (now >= target.expiresAt) this.#expire(target);
+      // Losing the last life ends the run at once: nothing else may resolve.
+      if (!this.machine.is(GameState.PLAYING)) return;
+    }
+
+    this.level.lighting.update(now);
+    const spawned = this.level.spawner.update(now);
+    if (spawned) this.emit('spawn', { target: spawned });
+  }
+
+  /**
+   * Fires at a window and returns what happened: 'hit', 'incorrect', or
+   * 'ignored' (not playing, no such window, or the window is briefly locked).
+   */
+  shoot(windowId) {
+    if (!this.machine.is(GameState.PLAYING)) return 'ignored';
+    const window = this.level.building.getWindow(windowId);
+    if (!window || window.isLocked(this.clock.now)) return 'ignored';
+
+    const target = window.hasActiveTarget ? window.target : null;
+    if (target && this.silhouettes[target.type].shootable) {
+      this.#hit(window, target);
+      return 'hit';
+    }
+    this.score.registerIncorrectShot();
+    this.emit('incorrect', { window });
+    this.#afterLifeLost();
+    return 'incorrect';
+  }
+
+  #hit(window, target) {
+    if (!target.resolve(TargetStatus.HIT, this.clock.now)) return;
+    const award = this.score.registerHit(this.silhouettes[target.type].points);
+    this.#release(window, RULES.hitLockMs);
+    this.level.outcomes.push(TargetStatus.HIT);
+    this.emit('hit', { window, target, ...award });
+    this.#checkLevelComplete();
+  }
+
+  #expire(target) {
+    if (!target.resolve(TargetStatus.MISSED, this.clock.now)) return;
+    const window = this.level.building.getWindow(target.windowId);
+    this.#release(window, RULES.missGraceMs);
+    this.level.outcomes.push(TargetStatus.MISSED);
+    if (this.silhouettes[target.type].escapeCostsLife) {
+      this.score.registerMissedTarget();
+      this.emit('missed', { window, target });
+      this.#afterLifeLost();
+    }
+    this.#checkLevelComplete();
+  }
+
+  /** Empties a window after its target resolved and restarts its light schedule. */
+  #release(window, lockMs) {
+    const { now } = this.clock;
+    window.clearTarget();
+    window.lockUntil(now + lockMs);
+    this.level.lighting.reschedule(window, now + lockMs);
+  }
+
+  #afterLifeLost() {
+    this.emit('lifeLost', { lives: this.score.lives });
+    if (this.score.isOutOfLives) this.machine.go(GameState.GAME_OVER);
+  }
+
+  #checkLevelComplete() {
+    if (!this.machine.is(GameState.PLAYING) || !this.level.isComplete) return;
+    this.machine.go(this.level.isLast ? GameState.VICTORY : GameState.LEVEL_COMPLETE);
+  }
+}
