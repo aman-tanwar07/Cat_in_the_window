@@ -41,7 +41,7 @@ const PEOPLE = {
   },
 };
 
-const ANIMATIONS = ['idle', 'look', 'wait', 'walk', 'run', 'board', 'front', 'back'];
+const ANIMATIONS = ['idle', 'look', 'wait', 'walk', 'run', 'board', 'front', 'back', 'angry'];
 const sheets = new Map();
 
 /**
@@ -65,13 +65,18 @@ function paintSheet(who) {
   return sheet.canvas;
 }
 
-/** Draws a person standing at x, floor. fade 1 is invisible. */
-export function drawCharacter(ctx, { who, animation, phase, facing, fade = 0 }, x, floor) {
+/** Draws a person standing at x, floor. fade 1 is invisible. isLying puts them on their back. */
+export function drawCharacter(ctx, { who, animation, phase, facing, fade = 0, isLying = false }, x, floor) {
   const frame = Math.floor(phase) % CYCLE;
   const row = ANIMATIONS.indexOf(animation);
   ctx.save();
-  ctx.translate(Math.round(x), Math.round(floor) - FLOOR);
+  ctx.translate(Math.round(x), Math.round(floor));
   if (facing < 0) ctx.scale(-1, 1);
+  if (isLying) {
+    ctx.translate(16, -6);
+    ctx.rotate(-Math.PI / 2);
+  }
+  ctx.translate(0, -FLOOR);
   ctx.globalAlpha = 1 - fade;
   ctx.drawImage(
     getCharacterSheet(who),
@@ -95,7 +100,8 @@ function paintFrame(ctx, who, animation, frame) {
   } else if (animation === 'wait') {
     // Stands facing the street and now and then looks along it.
     paintUpright(ctx, who, person, 'front', { breath, headView: frame === 5 || frame === 6 ? 'side' : 'front' });
-  } else if (animation === 'front') paintUpright(ctx, who, person, 'front', { breath });
+  } else if (animation === 'angry') paintUpright(ctx, who, person, 'front', { raisedArm: 1 + (frame % 2) * 2 });
+  else if (animation === 'front') paintUpright(ctx, who, person, 'front', { breath });
   else if (animation === 'back') paintUpright(ctx, who, person, 'back', { breath });
   else paintUpright(ctx, who, person, 'back', { step: Math.sin((frame / CYCLE) * Math.PI * 2) });
 }
@@ -188,7 +194,7 @@ function paintArm(ctx, person, x, y, swing, { running, far, moving }) {
 
 // --- Front and back view -----------------------------------------------------
 
-function paintUpright(ctx, who, person, view, { breath = 0, step = 0, headView = view }) {
+function paintUpright(ctx, who, person, view, { breath = 0, step = 0, headView = view, raisedArm = 0 }) {
   const lift = [Math.max(0, step) * 3, Math.max(0, -step) * 3];
   const bob = Math.round(Math.abs(step));
   const top = 13 + breath - bob;
@@ -215,6 +221,12 @@ function paintUpright(ctx, who, person, view, { breath = 0, step = 0, headView =
   }
   // Arms hang at the sides and move a little with each step.
   [[CENTRE - 9, step], [CENTRE + 6, -step]].forEach(([x, swing], i) => {
+    if (raisedArm && i === 1) {
+      rect(ctx, person.jacket, x, top - 4 - raisedArm, 3, 9 + raisedArm);
+      rect(ctx, person.jacketLight, x + 2, top - 4 - raisedArm, 1, 8);
+      rect(ctx, person.skin, x, top - 7 - raisedArm, 3, 3);
+      return;
+    }
     const length = 11 + Math.round(swing * 1.5);
     const inward = person.handsInPockets ? (i === 0 ? 1 : -1) : 0;
     rect(ctx, person.jacket, x, top + 2, 3, 6);

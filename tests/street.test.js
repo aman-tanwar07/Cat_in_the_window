@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BUS_STOP_X, STREET } from '../src/config/street.js';
+import { BUS_STOP_X, REACTIONS, STREET } from '../src/config/street.js';
 import { Random, seededSource } from '../src/core/Random.js';
 import { StreetEvents } from '../src/environment/StreetEvents.js';
 
@@ -126,4 +126,73 @@ test('without updates nothing moves, and reset clears a running event', () => {
   assert.deepEqual([street.actors, street.bus, street.current], [[], null, null]);
   street.update(16, HALF);
   assert.equal(street.current, null);
+});
+
+/** Two people walking together, well inside the picture. */
+function walkingPair(seed) {
+  const street = createStreet(seed, { ...STREET, waitForFriendChance: 0 });
+  street.update(0, HALF);
+  street.start('together');
+  for (let i = 0; i < 400; i += 1) street.update(16, HALF);
+  return street;
+}
+
+test('water only bothers the person it hits, and any reaction ends', () => {
+  const street = walkingPair(1);
+  const [actor] = street.actors;
+  assert.equal(street.splash(actor.x + 40, actor.y - 60), null);
+  assert.equal(street.splash(actor.x, actor.y - 60), null);
+  assert.ok(street.actors.every((a) => a.reaction === null));
+  assert.equal(street.splash(actor.x, actor.y - 15), actor);
+  assert.ok(actor.reaction.isWet);
+  for (let i = 0; i < 400; i += 1) street.update(16, HALF);
+  assert.ok(street.actors.every((a) => a.reaction === null));
+});
+
+test('all reactions occur, never the same twice in a row, and walks still finish', () => {
+  const seen = new Set();
+  for (let seed = 1; seed <= 10; seed += 1) {
+    const street = walkingPair(seed);
+    let previous = null;
+    let frames = 0;
+    while (street.current && frames < 20_000) {
+      const actor = street.actors[0];
+      if (!actor.reaction && Math.abs(actor.x) < HALF && frames % 30 === 0) {
+        street.splash(actor.x, actor.y - 15);
+        assert.notEqual(actor.reaction.id, previous);
+        previous = actor.reaction.id;
+        seen.add(previous);
+      }
+      street.update(16, HALF);
+      frames += 1;
+    }
+    assert.equal(street.current, null);
+  }
+  assert.deepEqual([...seen].sort(), REACTIONS.map((r) => r.id).sort());
+});
+
+test('a soaked pair stays together', () => {
+  for (let seed = 1; seed <= 20; seed += 1) {
+    const street = walkingPair(seed);
+    const [a, b] = street.actors;
+    const gap = Math.abs(a.x - b.x);
+    street.splash(a.x, a.y - 15);
+    while (a.reaction) street.update(16, HALF);
+    assert.ok(Math.abs(Math.abs(a.x - b.x) - gap) < 8, `seed ${seed}`);
+  }
+});
+
+test('splashing people at the bus stop never breaks the boarding', () => {
+  for (let seed = 1; seed <= 20; seed += 1) {
+    const street = createStreet(seed);
+    let boarded = 0;
+    play(street, 'catchBus', ({ actors, bus }) => {
+      for (const actor of actors) {
+        street.splash(actor.x, actor.y - 15);
+        if (actor.fade > 0) assert.equal(actor.reaction, null);
+      }
+      boarded = Math.max(boarded, bus?.passengers.length ?? 0);
+    });
+    assert.equal(boarded, 2);
+  }
 });

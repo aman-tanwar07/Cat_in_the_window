@@ -4,7 +4,7 @@ import { MAX_FRAME_MS } from '../config/settings.js';
 import { StreetEvents } from '../environment/StreetEvents.js';
 import { AmbientScene } from '../rendering/AmbientScene.js';
 import { Effects } from '../rendering/Effects.js';
-import { windowAt } from '../rendering/layout.js';
+import { groundLevel, windowAt } from '../rendering/layout.js';
 import { Renderer } from '../rendering/Renderer.js';
 import { SaveManager } from '../storage/SaveManager.js';
 import { HUD } from '../ui/HUD.js';
@@ -216,6 +216,7 @@ export class Game {
       frame: layout.windows[windowId],
     });
     this.session.shoot(windowId);
+    this.street.splash(point.x - view.width / 2, point.y - groundLevel(view));
   }
 
   #runLayout() {

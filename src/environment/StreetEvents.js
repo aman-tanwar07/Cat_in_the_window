@@ -1,4 +1,4 @@
-import { BUS_STOP_X, STREET } from '../config/street.js';
+import { BUS_STOP_X, FRIEND_DISTANCE, REACTIONS, STREET } from '../config/street.js';
 import { Random } from '../core/Random.js';
 
 /** Distances along the bus, measured from its centre. */
@@ -10,6 +10,9 @@ const SIDEWALK_Y = [24, 26];
 const DOOR_Y = 18;
 const BRAKE_MS = 2600;
 const DOOR_MS = 550;
+/** Half the width and the height of the area where water hits a person. */
+const BODY = { halfWidth: 9, height: 36 };
+const FLEE_SPEED = 2.6;
 
 /**
  * Plays one street event at a time. Positions are scene pixels from the centre
@@ -24,6 +27,7 @@ export class StreetEvents {
     this.config = config;
     this.random = random;
     this.edge = 240;
+    this.lastReaction = null;
     this.reset();
   }
 
@@ -38,6 +42,7 @@ export class StreetEvents {
   /** halfWidth: distance from the centre of the screen to its edge. */
   update(deltaMs, halfWidth) {
     this.edge = halfWidth + 24;
+    this.#updateReactions(deltaMs);
     if (!this.script) {
       this.waitMs -= deltaMs;
       if (this.waitMs <= 0) this.start(this.random.weighted(this.config.events, (e) => e.weight).id);
@@ -53,6 +58,47 @@ export class StreetEvents {
     this.current = id;
     this.script = this[id]();
     this.script.next();
+  }
+
+  // --- Reactions to water ---------------------------------------------------
+
+  /**
+   * Water lands at x, y (y measured down from the building line). Returns the
+   * person it hit, or null. Someone who is still reacting just gets wetter.
+   */
+  splash(x, y) {
+    const actor = [...this.actors].sort((a, b) => b.y - a.y).find((a) => (
+      Math.abs(x - a.x) <= BODY.halfWidth && y <= a.y + 1 && y >= a.y - BODY.height
+    ));
+    if (!actor) return null;
+    if (this.#canReact(actor)) this.#react(actor);
+    return actor;
+  }
+
+  #canReact({ reaction, animation }) {
+    return !reaction && animation !== 'board';
+  }
+
+  #react(actor) {
+    const isWalking = ['walk', 'run'].includes(actor.animation);
+    const options = REACTIONS.filter((r) => r.id !== this.lastReaction && (isWalking || !r.walking));
+    const reaction = this.random.weighted(options, (r) => r.weight);
+    this.lastReaction = reaction.id;
+    actor.reaction = { ...reaction, age: 0, isWet: true };
+
+    const friend = this.actors.find((a) => a !== actor && Math.abs(a.x - actor.x) <= FRIEND_DISTANCE);
+    if (!friend || !reaction.friend || !this.#canReact(friend)) return;
+    // The same duration keeps the two together.
+    const { stops, durationMs } = reaction;
+    friend.reaction = { id: reaction.friend, stops, durationMs, age: 0, isWet: false };
+  }
+
+  #updateReactions(deltaMs) {
+    for (const actor of this.actors) {
+      if (!actor.reaction) continue;
+      actor.reaction.age += deltaMs;
+      if (actor.reaction.age >= actor.reaction.durationMs) actor.reaction = null;
+    }
   }
 
   #finish() {
@@ -220,6 +266,8 @@ export class StreetEvents {
     const queue = [...actors].sort((a, b) => Math.abs(a.x - BUS_STOP_X) - Math.abs(b.x - BUS_STOP_X));
     for (const actor of queue) {
       yield* this.#walkTo(actor, BUS_STOP_X);
+      while (actor.reaction?.stops) yield;
+      actor.reaction = null;
       actor.animation = 'board';
       actor.phase = 0;
       const from = actor.y;
@@ -256,6 +304,8 @@ export class StreetEvents {
       phase: this.random.next() * 8,
       speed: this.random.range(this.config.walkSpeed),
       fade: 0,
+      /** While reacting to water: { id, age, durationMs, stops, isWet }. */
+      reaction: null,
     };
     this.actors.push(actor);
     return actor;
@@ -273,11 +323,15 @@ export class StreetEvents {
 
   * #walkTo(actor, x, { speed = actor.speed, animation = 'walk' } = {}) {
     actor.animation = animation;
-    // One full step cycle covers this many pixels, which keeps feet from sliding.
-    const stride = animation === 'run' ? 30 : 19;
     while (Math.abs(x - actor.x) > 0.01) {
       actor.facing = Math.sign(x - actor.x);
-      const step = Math.min(Math.abs(x - actor.x), speed * ((yield) / 1000));
+      const ms = yield;
+      if (actor.reaction?.stops) continue;
+      const isFleeing = actor.reaction?.id === 'flee';
+      const pace = isFleeing ? Math.max(speed, actor.speed * FLEE_SPEED) : speed;
+      // One full step cycle covers this many pixels, which keeps feet from sliding.
+      const stride = isFleeing || animation === 'run' ? 30 : 19;
+      const step = Math.min(Math.abs(x - actor.x), pace * (ms / 1000));
       actor.x += actor.facing * step;
       actor.phase += (step / stride) * 8;
     }

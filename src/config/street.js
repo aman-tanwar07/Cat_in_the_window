@@ -28,6 +28,27 @@ export const STREET = Object.freeze({
   busSpeed: [115, 145],
 });
 
+/**
+ * What Aman and Kenta do when water hits them. Only for fun: it never changes
+ * the score, the lives or the combo.
+ *
+ * weight   Relative chance. The same reaction never comes twice in a row.
+ * stops    They stand still meanwhile; otherwise they keep walking.
+ * walking  Only chosen while they are on the move.
+ * friend   What the other one does if close by.
+ */
+export const REACTIONS = Object.freeze([
+  { id: 'startled', weight: 20, durationMs: 900, stops: true, friend: 'laugh' },
+  { id: 'shake', weight: 20, durationMs: 1300, stops: true, friend: 'laugh' },
+  { id: 'angry', weight: 20, durationMs: 1500, stops: true, friend: 'laugh' },
+  { id: 'laugh', weight: 15, durationMs: 1300, stops: true, friend: 'laugh' },
+  { id: 'slip', weight: 15, durationMs: 1700, stops: true, friend: 'laugh' },
+  { id: 'flee', weight: 15, durationMs: 1500, stops: false, walking: true, friend: 'flee' },
+  { id: 'umbrella', weight: 15, durationMs: 6000, stops: false },
+]);
+/** How close the other one must be to join in, in scene pixels. */
+export const FRIEND_DISTANCE = 60;
+
 /** Where the bus stop stands, in scene pixels right of the screen's centre. */
 export const BUS_STOP_X = 96;
 export const BUS_NUMBER = '88';

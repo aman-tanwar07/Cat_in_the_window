@@ -2,8 +2,8 @@ import { PALETTE as P } from '../config/palette.js';
 import { BUS_STOP_X } from '../config/street.js';
 import { seededSource } from '../core/Random.js';
 import { drawBus } from './BusArt.js';
-import { drawCharacter } from './CharacterArt.js';
 import { groundLevel } from './layout.js';
+import { drawActor } from './ActorArt.js';
 import { createLayer, disc, rect } from './PixelArt.js';
 import { drawText } from './PixelFont.js';
 
@@ -59,13 +59,7 @@ export function drawStreetLife(ctx, { bus, actors }, view, time) {
   if (bus) drawBus(ctx, bus, centre + bus.x, ground + (bus.direction > 0 ? NEAR_LANE : FAR_LANE), time);
   ctx.drawImage(getBusStop(), Math.round(centre + STOP_POST_X) - 6, ground + SIDEWALK_TOP + 2 - 44);
   for (const actor of [...actors].sort((a, b) => a.y - b.y)) {
-    const x = centre + actor.x;
-    const floor = ground + actor.y;
-    ctx.globalAlpha = 0.35 * (1 - actor.fade);
-    rect(ctx, '#000000', x - 8, floor - 1, 16, 2);
-    rect(ctx, '#000000', x - 5, floor + 1, 10, 1);
-    ctx.globalAlpha = 1;
-    drawCharacter(ctx, actor, x, floor);
+    drawActor(ctx, actor, centre + actor.x, ground + actor.y);
   }
 }
 
