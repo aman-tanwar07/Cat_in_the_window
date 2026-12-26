@@ -35,6 +35,7 @@ export class AmbientScene {
     window.showTarget(new Target({
       id: 0,
       type: 'cat',
+      pose: 'cat',
       windowId: window.id,
       appearedAt: this.now,
       durationMs: this.options.catDurationMs,

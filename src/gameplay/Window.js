@@ -18,6 +18,12 @@ export class Window {
     this.nextLightChangeAt = Infinity;
     this.lockedUntil = 0;
     this.appearances = 0;
+    /** A half-drawn curtain: null, 'left' or 'right'. */
+    this.curtain = null;
+    /** The light is unsteady between these times. Purely a distraction. */
+    this.flicker = null;
+    /** A target walking out of this window. It can still be hit here. */
+    this.departing = null;
   }
 
   get hasActiveTarget() {
@@ -31,16 +37,23 @@ export class Window {
 
   /** Normal light switching. Refused while a silhouette is showing. */
   toggleLight() {
-    if (this.hasActiveTarget) return false;
+    if (this.hasActiveTarget || this.departing) return false;
     this.lit = !this.lit;
+    this.flicker = null;
     return true;
   }
 
   showTarget(target) {
     if (this.hasActiveTarget) throw new Error(`Window ${this.id} already has an active target`);
     this.lit = true;
+    this.flicker = null;
     this.target = target;
     this.appearances += 1;
+  }
+
+  /** Free for a new silhouette: nothing here, nothing leaving, no click lock. */
+  isFree(now) {
+    return !this.hasActiveTarget && !this.departing && !this.isLocked(now);
   }
 
   clearTarget() {

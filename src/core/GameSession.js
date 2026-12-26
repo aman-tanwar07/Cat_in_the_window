@@ -1,3 +1,4 @@
+import { DEFAULT_DIFFICULTY, MECHANICS } from '../config/difficulty.js';
 import { LEVELS } from '../config/levels.js';
 import { SILHOUETTES } from '../config/silhouettes.js';
 import { COUNTDOWN, RULES } from '../config/settings.js';
@@ -12,8 +13,8 @@ import { Random } from './Random.js';
 /**
  * The complete rules of the game, with no knowledge of Canvas, DOM or audio.
  *
- * Events: state, countdown, spawn, hit, incorrect, missed, lifeLost.
- * The caller drives it with update(deltaMs) and shoot(windowId).
+ * Events: state, countdown, spawn, move, hit, incorrect, missed, lifeLost,
+ * blackout. The caller drives it with update(deltaMs) and shoot(windowId).
  */
 export class GameSession extends Emitter {
   constructor({ levels = LEVELS, silhouettes = SILHOUETTES, randomSource } = {}) {
@@ -21,7 +22,9 @@ export class GameSession extends Emitter {
     this.silhouettes = silhouettes;
     this.clock = new GameClock();
     this.score = new ScoreManager();
-    this.level = new LevelManager({ levels, random: new Random(randomSource) });
+    this.level = new LevelManager({
+      levels, silhouettes, random: new Random(randomSource), difficulty: DEFAULT_DIFFICULTY,
+    });
     this.machine = new StateMachine((change) => this.emit('state', change));
     this.countdownElapsed = 0;
     this.pausedFrom = null;
@@ -29,6 +32,15 @@ export class GameSession extends Emitter {
 
   get state() {
     return this.machine.current;
+  }
+
+  /** Fixed for a whole run; it can only change by starting a new game. */
+  get difficulty() {
+    return this.level.difficulty;
+  }
+
+  get isBlackout() {
+    return this.level.blackout.isActive;
   }
 
   // --- Navigation -----------------------------------------------------------
@@ -46,15 +58,15 @@ export class GameSession extends Emitter {
   }
 
   /** Starts, or restarts, a run from level one with everything cleared. */
-  startNewGame() {
+  startNewGame(difficulty = this.difficulty) {
     if (!this.machine.can(GameState.COUNTDOWN)) return false;
     this.score.reset();
-    return this.#beginLevel(0);
+    return this.#beginLevel(0, difficulty);
   }
 
   startNextLevel() {
     if (!this.machine.is(GameState.LEVEL_COMPLETE)) return false;
-    return this.#beginLevel(this.level.index + 1);
+    return this.#beginLevel(this.level.index + 1, this.difficulty);
   }
 
   pause() {
@@ -68,9 +80,9 @@ export class GameSession extends Emitter {
     return this.machine.go(this.pausedFrom);
   }
 
-  #beginLevel(index) {
+  #beginLevel(index, difficulty) {
     this.clock.reset();
-    this.level.load(index);
+    this.level.load(index, difficulty);
     this.score.highestLevel = Math.max(this.score.highestLevel, this.level.number);
     this.countdownElapsed = 0;
     this.pausedFrom = null;
@@ -103,36 +115,55 @@ export class GameSession extends Emitter {
   }
 
   #updatePlaying(deltaMs) {
+    const { building, lighting, spawner, extras, movement, blackout } = this.level;
+    if (blackout.isActive) {
+      // The game clock stands still, which freezes every cat, light and spawn.
+      if (blackout.update(deltaMs)) this.#endBlackout();
+      return;
+    }
     this.clock.advance(deltaMs);
     const { now } = this.clock;
 
-    for (const target of this.level.building.activeTargets) {
+    for (const target of building.activeTargets) {
       if (now >= target.expiresAt) this.#expire(target);
       // Losing the last life ends the run at once: nothing else may resolve.
       if (!this.machine.is(GameState.PLAYING)) return;
     }
 
-    this.level.lighting.update(now);
-    const spawned = this.level.spawner.update(now);
+    lighting.update(now);
+    for (const target of movement.update(now)) this.emit('move', { target });
+    const spawned = spawner.update(now);
     if (spawned) this.emit('spawn', { target: spawned });
+    // Nothing optional arrives once the last required cat is out.
+    if (!spawner.isFinished) {
+      for (const target of extras.update(now)) this.emit('spawn', { target });
+      if (blackout.tryStart(spawner.spawnedCount)) this.emit('blackout', { active: true });
+    }
+  }
+
+  #endBlackout() {
+    for (const target of this.level.building.activeTargets) {
+      target.expiresAt += MECHANICS.blackoutGraceMs;
+    }
+    this.emit('blackout', { active: false });
   }
 
   /**
    * Fires at a window and returns what happened: 'hit', 'incorrect', or
-   * 'ignored' (not playing, no such window, or the window is briefly locked).
+   * 'ignored' (not playing, power cut, no such window, or briefly locked).
    */
   shoot(windowId) {
-    if (!this.machine.is(GameState.PLAYING)) return 'ignored';
+    if (!this.machine.is(GameState.PLAYING) || this.isBlackout) return 'ignored';
     const window = this.level.building.getWindow(windowId);
     if (!window || window.isLocked(this.clock.now)) return 'ignored';
 
-    const target = window.hasActiveTarget ? window.target : null;
+    const target = window.hasActiveTarget ? window.target : window.departing;
     if (target && this.silhouettes[target.type].shootable) {
       this.#hit(window, target);
       return 'hit';
     }
     this.score.registerIncorrectShot();
-    this.emit('incorrect', { window });
+    this.emit('incorrect', { window, target });
     this.#afterLifeLost();
     return 'incorrect';
   }
@@ -140,28 +171,29 @@ export class GameSession extends Emitter {
   #hit(window, target) {
     if (!target.resolve(TargetStatus.HIT, this.clock.now)) return;
     const award = this.score.registerHit(this.silhouettes[target.type].points);
-    this.#release(window, RULES.hitLockMs);
-    this.level.outcomes.push(TargetStatus.HIT);
+    this.#release(target, RULES.hitLockMs);
+    if (target.required) this.level.outcomes.push(TargetStatus.HIT);
     this.emit('hit', { window, target, ...award });
     this.#checkLevelComplete();
   }
 
   #expire(target) {
     if (!target.resolve(TargetStatus.MISSED, this.clock.now)) return;
-    const window = this.level.building.getWindow(target.windowId);
-    this.#release(window, RULES.missGraceMs);
-    this.level.outcomes.push(TargetStatus.MISSED);
+    this.#release(target, RULES.missGraceMs);
+    if (target.required) this.level.outcomes.push(TargetStatus.MISSED);
     if (this.silhouettes[target.type].escapeCostsLife) {
       this.score.registerMissedTarget();
-      this.emit('missed', { window, target });
+      this.emit('missed', { window: this.level.building.getWindow(target.windowId), target });
       this.#afterLifeLost();
     }
     this.#checkLevelComplete();
   }
 
-  /** Empties a window after its target resolved and restarts its light schedule. */
-  #release(window, lockMs) {
+  /** Empties a target's window after it resolved and restarts the light schedule. */
+  #release(target, lockMs) {
     const { now } = this.clock;
+    this.level.movement.finish(target, now, lockMs);
+    const window = this.level.building.getWindow(target.windowId);
     window.clearTarget();
     window.lockUntil(now + lockMs);
     this.level.lighting.reschedule(window, now + lockMs);

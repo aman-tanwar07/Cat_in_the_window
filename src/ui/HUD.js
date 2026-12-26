@@ -1,3 +1,4 @@
+import { DIFFICULTIES } from '../config/difficulty.js';
 import { PALETTE as P } from '../config/palette.js';
 import { COUNTDOWN, RULES } from '../config/settings.js';
 import { TargetStatus } from '../gameplay/Target.js';
@@ -11,6 +12,8 @@ const MARGIN = 10;
 const BUTTONS_WIDTH = 50;
 const HEART_LOSS_MS = 600;
 const NOTICE_MS = 1100;
+
+const levelLabel = ({ number, difficulty }) => `LEVEL ${number} - ${DIFFICULTIES[difficulty].label}`;
 
 /** In-game readouts, drawn into the pixel scene. */
 export class HUD {
@@ -28,8 +31,9 @@ export class HUD {
     this.heartLossAge = 0;
   }
 
-  announceCombo(multiplier) {
-    this.notice = { text: `COMBO ×${multiplier}`, age: 0 };
+  /** A short message below the readouts. */
+  announce(text) {
+    this.notice = { text, age: 0 };
   }
 
   update(deltaMs) {
@@ -69,7 +73,7 @@ export class HUD {
 
   /** One pip per cat: gold for hit, red for missed, hollow for still to come. */
   #drawLevel(ctx, centre, y, level) {
-    drawText(ctx, `LEVEL ${level.number}`, centre, y, { color: P.cream, align: 'center' });
+    drawText(ctx, levelLabel(level), centre, y, { color: P.cream, align: 'center' });
     const total = level.config.totalTargets;
     const step = total > 16 ? 5 : 7;
     const size = step - 2;
@@ -119,7 +123,7 @@ export class HUD {
     rect(ctx, P.amberDeep, 0, top, view.width, 1);
     rect(ctx, P.amberDeep, 0, top + 123, view.width, 1);
 
-    drawText(ctx, `LEVEL ${session.level.number}`, centre, top + 14, {
+    drawText(ctx, levelLabel(session.level), centre, top + 14, {
       color: P.amber, scale: 2, align: 'center',
     });
     drawText(ctx, session.level.config.name, centre, top + 36, {

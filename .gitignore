@@ -2,3 +2,7 @@ node_modules/
 dist/
 *.log
 .DS_Store
+# Personal reference material stays on this computer.
+character photos/
+Sounds/
+WhatsApp Image*

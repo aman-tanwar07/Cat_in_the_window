@@ -5,6 +5,7 @@ import { paintCity } from './CityArt.js';
 import { computeView, groundLevel, layoutBuilding } from './layout.js';
 import { createLayer, rect } from './PixelArt.js';
 import { getCrosshair } from './sprites.js';
+import { drawStreetLife } from './StreetArt.js';
 import { drawGlow, drawWindow } from './WindowArt.js';
 
 const LIGHT_FADE_MS = 110;
@@ -49,7 +50,8 @@ export class Renderer {
   }
 
   /**
-   * frame: { building, facade, centreX, effects, blackout, fade, crosshair, drawOverlay }
+   * frame: { building, facade, centreX, effects, street, blackout, powerCut,
+   *          now, fade, crosshair, drawOverlay }
    * blackout hides the windows' contents, so pausing cannot be used to look around.
    */
   render(frame, deltaMs) {
@@ -63,6 +65,12 @@ export class Renderer {
     const layout = this.layoutFor(frame.building, frame.centreX, frame.facade);
     ctx.drawImage(this.facade.art, 0, 0);
     this.#drawWindows(ctx, frame, layout, deltaMs);
+    if (frame.street) drawStreetLife(ctx, frame.street, this.view, this.time);
+    if (frame.powerCut) {
+      ctx.globalAlpha = 0.35;
+      rect(ctx, P.ink, 0, 0, width, height);
+      ctx.globalAlpha = 1;
+    }
     this.#drawErrorEdges(ctx, frame.effects.errorFlash);
     frame.drawOverlay?.(ctx, this.view);
 
@@ -77,23 +85,48 @@ export class Renderer {
     if (frame.crosshair) this.#drawCrosshair(frame.crosshair, frame.effects.recoil);
   }
 
-  #drawWindows(ctx, { building, effects, blackout }, layout, deltaMs) {
-    const active = [];
+  #drawWindows(ctx, { building, effects, blackout, now = 0 }, layout, deltaMs) {
+    const occupied = [];
     building.windows.forEach((window, i) => {
       const rectangle = layout.windows[i];
-      const hasTarget = window.visual === WindowVisual.ON_TARGET && !blackout;
-      const level = hasTarget ? 1 : this.#lightLevel(window, blackout, deltaMs);
-      if (hasTarget) this.lightLevels.set(window, 1);
+      const { curtain, id } = window;
+      const target = blackout ? null : window.hasActiveTarget ? window.target : window.departing;
+      if (target) this.lightLevels.set(window, 1);
+      const level = target ? 1 : this.#lightLevel(window, blackout, deltaMs) * this.#flicker(window, now);
       drawGlow(ctx, rectangle, level);
-      drawWindow(ctx, rectangle, { lightLevel: level, id: window.id });
-      if (hasTarget) active.push([rectangle, window]);
+      drawWindow(ctx, rectangle, { lightLevel: level, curtain, id });
+      if (target) occupied.push([rectangle, window, target]);
     });
     effects.draw(ctx);
     // Silhouettes go on last: no effect can ever cover a cat that is still active.
-    for (const [rectangle, window] of active) {
-      const { sprite } = this.silhouettes[window.target.type];
-      drawWindow(ctx, rectangle, { lightLevel: 1, silhouette: sprite, id: window.id });
+    for (const [rectangle, window, target] of occupied) {
+      drawWindow(ctx, rectangle, {
+        lightLevel: 1,
+        curtain: window.curtain,
+        id: window.id,
+        golden: this.silhouettes[target.type].golden,
+        sparkle: this.reduceMotion ? null : this.time,
+        silhouette: target.pose,
+        ...this.#walk(window, target, building, now),
+      });
     }
+  }
+
+  /** A cat on its way next door slides out of one window and into the other. */
+  #walk(window, target, building, now) {
+    if (!target.move) return {};
+    const { fromId, startedAt, endsAt } = target.move;
+    const direction = Math.sign(building.getWindow(target.windowId).col - building.getWindow(fromId).col);
+    const progress = Math.min(1, (now - startedAt) / (endsAt - startedAt));
+    const slide = direction * (window.id === fromId ? progress : progress - 1);
+    return { silhouette: 'catWalking', flip: direction > 0, slide };
+  }
+
+  /** Two soft dips in brightness. The window still counts as lit. */
+  #flicker({ flicker }, now) {
+    if (!flicker || this.reduceMotion || now >= flicker.endsAt) return 1;
+    const progress = (now - flicker.startedAt) / (flicker.endsAt - flicker.startedAt);
+    return 1 - 0.35 * (1 - Math.cos(progress * Math.PI * 4));
   }
 
   #lightLevel(window, blackout, deltaMs) {

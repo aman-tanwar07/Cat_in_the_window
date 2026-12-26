@@ -1,10 +1,11 @@
 import { PALETTE as P } from '../config/palette.js';
 import { seededSource } from '../core/Random.js';
 import { createLayer, disc, rect } from './PixelArt.js';
+import { paintStreet } from './StreetArt.js';
 
 const SKY_BANDS = [P.skyTop, P.sky1, P.sky2, P.sky3, P.sky4, P.sky5];
 
-/** Sky, distant neighbourhood, lawn and plaza, painted once per screen size. */
+/** Sky, distant neighbourhood and street, painted once per screen size. */
 export function paintCity(view, ground) {
   const { canvas, ctx } = createLayer(view.width, view.height);
   const random = seededSource(2024);
@@ -13,7 +14,7 @@ export function paintCity(view, ground) {
   paintMoon(ctx, Math.round(view.width * 0.9), Math.max(62, ground - 276));
   paintCloudBanks(ctx, view.width, ground, random);
   paintBlocks(ctx, view.width, ground, random);
-  paintPlaza(ctx, view, ground, random);
+  paintStreet(ctx, view, ground);
   return { canvas, stars, cloud: paintCloud() };
 }
 
@@ -97,30 +98,6 @@ function paintBlocks(ctx, w, ground, random) {
       x += width + random() * 22;
     }
   }
-}
-
-function paintPlaza(ctx, view, ground, random) {
-  const { width: w, height: h } = view;
-  const depth = h - ground;
-  // A strip of lawn, then the wet paving of the forecourt.
-  rect(ctx, P.grass, 0, ground, w, 4);
-  for (let i = 0; i < w; i += 1) rect(ctx, P.grassLit, random() * w, ground + random() * 4, 2, 1);
-  rect(ctx, P.pavingLine, 0, ground + 4, w, 1);
-  rect(ctx, P.paving, 0, ground + 5, w, depth);
-
-  // Joints fan out from the entrance and rows widen towards the viewer.
-  const mid = w / 2;
-  for (let column = -24; column <= 24; column += 1) {
-    for (let y = ground + 5; y < h; y += 1) {
-      rect(ctx, '#46474a', mid + column * (34 + (y - ground) * 0.5), y, 1, 1);
-    }
-  }
-  for (let y = ground + 10, gap = 8; y < h; y += gap, gap += 5) rect(ctx, P.pavingLine, 0, y, w, 1);
-  for (let i = 0; i < (w * depth) / 90; i += 1) {
-    ctx.globalAlpha = 0.25;
-    rect(ctx, random() < 0.5 ? '#565b66' : '#222428', random() * w, ground + 6 + random() * depth, 3 + random() * 5, 1);
-  }
-  ctx.globalAlpha = 1;
 }
 
 function paintCloud() {

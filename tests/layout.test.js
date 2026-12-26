@@ -45,3 +45,15 @@ test('walls, sky and street are not windows', () => {
   assert.equal(windowAt(layout, first.x - 2, first.y + 5), null);
   assert.equal(windowAt(layout, first.x + 5, first.y + FRAME_SIZE + 2), null);
 });
+
+test('buses and people never reach a playable window', () => {
+  const BUS_HEIGHT = 50;
+  const FAR_LANE = 9;
+  for (const screen of SCREENS) {
+    const view = computeView(...screen);
+    for (const level of LEVELS) {
+      const lowest = Math.max(...layoutBuilding(level, view).windows.map((w) => w.y + w.height));
+      assert.ok(lowest <= groundLevel(view) + FAR_LANE - BUS_HEIGHT, `${screen}: ${lowest}`);
+    }
+  }
+});

@@ -1,6 +1,7 @@
 import { AudioManager } from '../audio/AudioManager.js';
 import { SILHOUETTES } from '../config/silhouettes.js';
 import { MAX_FRAME_MS } from '../config/settings.js';
+import { StreetEvents } from '../environment/StreetEvents.js';
 import { AmbientScene } from '../rendering/AmbientScene.js';
 import { Effects } from '../rendering/Effects.js';
 import { windowAt } from '../rendering/layout.js';
@@ -16,6 +17,10 @@ const FADE_MS = 200;
 /** Result screens wait a moment, so the last shot is seen and a stray click hits nothing. */
 const RESULT_DELAY_MS = 850;
 const WIDE_VIEW = 600;
+/** The recorded hit or miss follows the shot, in step with the splash. */
+const ANSWER_DELAY_S = 0.06;
+/** Browsers may send Escape to the page as well after ending the mouse capture. */
+const CAPTURE_LOST_GRACE_MS = 300;
 const FIREWORK_COLORS = ['#ffcb58', '#d9534f', '#9c8040', '#fff0c9'];
 
 const IN_RUN = [S.COUNTDOWN, S.PLAYING, S.PAUSED, S.LEVEL_COMPLETE, S.GAME_OVER];
@@ -29,11 +34,13 @@ export class Game {
     this.renderer = new Renderer(canvas, SILHOUETTES);
     this.effects = new Effects();
     this.hud = new HUD();
+    this.street = new StreetEvents();
     this.systemReduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     this.transition = null;
     this.pendingResult = null;
     this.party = null;
+    this.captureLostAt = -Infinity;
     this.menuScene = new AmbientScene({
       rows: 4, cols: 4, facade: ['terracotta'], lightIntervalMs: [2500, 8000], catIntervalMs: [1200, 3000], catDurationMs: 3800, maxCats: 2,
     });
@@ -49,7 +56,12 @@ export class Game {
       onShoot: (point) => this.#shoot(point),
       onKey: (key) => this.#handleKey(key),
       onGesture: () => this.audio.unlock(),
+      onCaptureLost: () => {
+        this.captureLostAt = performance.now();
+        this.session.pause();
+      },
     });
+    this.input.setAiming(this.save.preferences);
 
     this.#listenToSession();
     this.#listenToBrowser();
@@ -82,6 +94,7 @@ export class Game {
     if (this.session.state !== S.PAUSED) {
       this.effects.update(delta);
       this.hud.update(delta);
+      this.street.update(delta, this.renderer.view.width / 2);
     }
     if (this.pendingResult && !this.transition) {
       this.pendingResult.wait -= delta;
@@ -101,9 +114,12 @@ export class Game {
       facade: inRun ? level.config.facade : scene.facade,
       centreX: inRun || view.width < WIDE_VIEW ? view.width / 2 : view.width * 0.69,
       effects: this.effects,
-      blackout: state === S.PAUSED || state === S.COUNTDOWN,
+      street: this.street,
+      now: inRun ? this.session.clock.now : 0,
+      blackout: state === S.PAUSED || state === S.COUNTDOWN || (inRun && this.session.isBlackout),
+      powerCut: inRun && this.session.isBlackout,
       fade: this.#fadeLevel(),
-      crosshair: state === S.PLAYING ? this.input.pointer : null,
+      crosshair: state === S.PLAYING || this.input.isCaptured ? this.input.pointer : null,
       drawOverlay: inRun
         ? (ctx) => {
           this.hud.draw(ctx, view, this.session);
@@ -113,11 +129,12 @@ export class Game {
     }, delta);
   }
 
-  /** Fades to black, runs the action, then fades back in. Repeat clicks are ignored. */
+  /** Fades to black, runs the action, then fades back in. Repeat clicks change nothing. */
   #fadeTo(action) {
-    if (this.transition) return;
+    if (this.transition?.action) return;
     this.menus.hide();
-    this.transition = { action, elapsed: 0 };
+    // A click while the last fade is still clearing continues from that darkness.
+    this.transition = { action, elapsed: this.#fadeLevel() * FADE_MS };
   }
 
   #updateTransition(delta) {
@@ -141,16 +158,25 @@ export class Game {
 
   #createActions() {
     return {
-      play: () => this.#fadeTo(() => {
-        this.#recordScore();
-        this.session.startNewGame();
-      }),
-      nextLevel: () => this.#fadeTo(() => this.session.startNextLevel()),
+      play: () => {
+        this.input.capture();
+        this.#fadeTo(() => {
+          this.#recordScore();
+          this.street.reset();
+          this.audio.stopAll();
+          this.audio.play('gameStart');
+          this.session.startNewGame(this.save.preferences.difficulty);
+        });
+      },
+      nextLevel: () => {
+        this.input.capture();
+        this.#fadeTo(() => this.session.startNextLevel());
+      },
       menu: () => this.#goToMenu(),
       howTo: () => this.session.openHowToPlay(),
       settings: () => this.session.openSettings(),
       pause: () => this.session.pause(),
-      resume: () => this.session.resume(),
+      resume: () => this.#resume(),
       setPreferences: (changes) => this.#setPreferences(changes),
       navigate: () => this.audio.play('navigate'),
       select: () => this.audio.play('select'),
@@ -165,16 +191,32 @@ export class Game {
     }
     this.#fadeTo(() => {
       this.#recordScore();
+      this.street.reset();
+      this.audio.stopAll();
       this.session.goToMenu();
     });
   }
 
+  #resume() {
+    this.input.capture();
+    this.session.resume();
+  }
+
   #shoot(point) {
     if (this.session.state !== S.PLAYING || this.transition?.action) return;
-    this.audio.play('shoot');
-    this.effects.shot(point.x, point.y);
+    // Captures the mouse again if the browser had let go of it.
+    this.input.capture();
+    if (this.session.isBlackout) return;
+    const { view } = this.renderer;
+    const layout = this.#runLayout();
+    const windowId = windowAt(layout, point.x, point.y);
     this.lastShot = point;
-    this.session.shoot(windowAt(this.#runLayout(), point.x, point.y));
+    this.audio.play('shoot');
+    this.effects.shot(point.x, point.y, {
+      muzzle: { x: view.width / 2 + (point.x - view.width / 2) * 0.4, y: view.height },
+      frame: layout.windows[windowId],
+    });
+    this.session.shoot(windowId);
   }
 
   #runLayout() {
@@ -186,7 +228,8 @@ export class Game {
     if (this.transition?.action) return;
     const { state } = this.session;
     if (key === 'Escape' || key.toLowerCase() === 'p') {
-      if (state === S.PAUSED) this.session.resume();
+      if (key === 'Escape' && performance.now() - this.captureLostAt < CAPTURE_LOST_GRACE_MS) return;
+      if (state === S.PAUSED) this.#resume();
       else if (state === S.PLAYING || state === S.COUNTDOWN) this.session.pause();
       else if (key === 'Escape' && (state === S.HOW_TO_PLAY || state === S.SETTINGS)) this.session.goToMenu();
     } else if (key.toLowerCase() === 'm') {
@@ -196,6 +239,7 @@ export class Game {
 
   #setPreferences(changes) {
     this.audio.setPreferences(this.save.updatePreferences(changes));
+    this.input.setAiming(this.save.preferences);
     this.menus.refreshPreferences();
     this.#applyMotionPreference();
   }
@@ -208,29 +252,32 @@ export class Game {
 
     session.on('state', ({ state }) => this.#enterState(state));
     session.on('countdown', ({ count }) => audio.play(count > 0 ? 'countdown' : 'go'));
-    session.on('hit', ({ window, points, multiplier, reachedNewTier }) => {
-      audio.play('hit');
-      effects.hit(frameOf(window), this.lastShot.x, this.lastShot.y, points, multiplier);
+    session.on('hit', ({ window, target, points, multiplier, reachedNewTier }) => {
+      audio.play('hit', { delay: ANSWER_DELAY_S });
+      const { golden } = SILHOUETTES[target.type];
+      effects.hit(frameOf(window), this.lastShot, { points, multiplier, golden });
       if (reachedNewTier) {
         audio.play('combo');
-        hud.announceCombo(multiplier);
+        hud.announce(`COMBO ×${multiplier}`);
       }
     });
     session.on('incorrect', ({ window }) => {
-      audio.play('incorrect');
+      audio.play('miss', { delay: ANSWER_DELAY_S });
       effects.incorrect(frameOf(window));
     });
     session.on('missed', ({ window }) => {
-      audio.play('missed');
+      audio.play('miss');
       effects.missed(frameOf(window));
     });
     session.on('lifeLost', () => hud.loseHeart());
+    session.on('blackout', ({ active }) => { if (active) hud.announce('POWER CUT!'); });
   }
 
   #enterState(state) {
     const isResult = [S.LEVEL_COMPLETE, S.GAME_OVER, S.VICTORY].includes(state);
     this.menus.setPauseVisible(state === S.PLAYING || state === S.COUNTDOWN);
     document.body.classList.toggle('playing', state === S.PLAYING);
+    if (state !== S.PLAYING && state !== S.COUNTDOWN) this.input.release();
     this.pendingResult = null;
 
     if (isResult) {
@@ -243,7 +290,7 @@ export class Game {
     // A countdown at zero is a new level or a restart, not a resumed pause.
     const isFreshCountdown = state === S.COUNTDOWN && this.session.countdownElapsed === 0;
     if (isFreshCountdown || state === S.MAIN_MENU) this.#clearRunVisuals();
-    this.menus.show(state, { highScore: this.save.highScore });
+    this.menus.show(state, { highScores: this.save.highScores });
   }
 
   #clearRunVisuals() {
@@ -260,21 +307,22 @@ export class Game {
       isRecord,
       levelNumber: this.session.level.number,
       levelName: this.session.level.config.name,
+      difficulty: this.session.difficulty,
     });
     if (state === S.VICTORY) {
       this.#fadeTo(() => {
         this.#startParty();
-        this.audio.play('victory');
+        this.audio.play('win');
         show();
       });
       return;
     }
-    this.audio.play(state === S.GAME_OVER ? 'gameOver' : 'levelComplete');
+    this.audio.play(state === S.GAME_OVER ? 'lose' : 'win');
     show();
   }
 
   #recordScore() {
-    return this.save.submitScore(this.session.score.score);
+    return this.save.submitScore(this.session.score.score, this.session.difficulty);
   }
 
   // --- Victory celebration --------------------------------------------------
@@ -309,7 +357,9 @@ export class Game {
 
   #listenToBrowser() {
     window.addEventListener('resize', () => {
+      const before = this.renderer.view;
       this.renderer.resize();
+      this.input.rescale(before, this.renderer.view);
       this.#applyScale();
     });
     // Nobody should lose a life because of another tab or window.

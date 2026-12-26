@@ -1,11 +1,27 @@
+import { MIX, RECORDED_SOUNDS } from '../config/audio.js';
+import { Random } from '../core/Random.js';
+import { SampleLibrary } from './SampleLibrary.js';
 import { SOUNDS } from './sounds.js';
 
-/** Plays synthesised effects through one master volume. */
+const BUSES = ['shoot', 'feedback', 'ui', 'state'];
+
+/**
+ * Plays recorded sounds and small synthesised interface sounds.
+ *
+ * Every group feeds a bus (shoot, feedback, ui or state), and all buses feed one
+ * master volume with a limiter, so mute and volume always cover everything.
+ */
 export class AudioManager {
   constructor({ volume, muted }) {
     this.volume = volume;
     this.muted = muted;
     this.context = null;
+    this.voices = [];
+    this.samples = new SampleLibrary({
+      groups: RECORDED_SOUNDS,
+      baseUrl: `${import.meta.env.BASE_URL}assets/audio/`,
+      random: new Random(),
+    });
   }
 
   /** Must be called from a click, tap or key press; browsers block audio before one. */
@@ -15,6 +31,11 @@ export class AudioManager {
       if (!Context) return;
       this.context = new Context({ latencyHint: 'interactive' });
       this.output = createOutput(this.context);
+      this.buses = Object.fromEntries(BUSES.map((name) => {
+        const bus = this.context.createGain();
+        bus.connect(this.output);
+        return [name, bus];
+      }));
       this.#applyVolume();
     }
     if (this.context.state === 'suspended') this.context.resume().catch(() => {});
@@ -26,9 +47,73 @@ export class AudioManager {
     this.#applyVolume();
   }
 
-  play(name) {
+  /** delay is in seconds. */
+  play(name, { delay = 0 } = {}) {
     if (!this.context || this.context.state !== 'running' || this.muted) return;
-    scheduleSound(this.context, this.output, SOUNDS[name], this.context.currentTime);
+    const group = RECORDED_SOUNDS[name];
+    const sample = group && this.samples.next(name);
+    if (sample) this.#playSample(name, group, sample, delay);
+    else {
+      const bus = this.buses[group?.bus ?? 'ui'];
+      scheduleSound(this.context, bus, SOUNDS[group?.fallback ?? name], this.context.currentTime + delay);
+    }
+  }
+
+  /** Quickly fades whatever is still sounding, for a new game or the menu. */
+  stopAll() {
+    for (const voice of [...this.voices]) this.#fadeOut(voice);
+    if (this.context) this.#duck(0);
+  }
+
+  #playSample(name, group, { buffer, offset }, delay) {
+    const { context } = this;
+    const start = context.currentTime + delay;
+    const duration = buffer.duration - offset;
+    const active = this.voices.filter((voice) => voice.name === name);
+    if (active.length >= group.maxVoices) this.#fadeOut(active[0]);
+    if (group.bus === 'feedback') this.#quietenShots();
+    if (group.bus === 'state') this.#duck(delay + duration);
+
+    const gain = context.createGain();
+    gain.gain.value = group.gain;
+    gain.connect(this.buses[group.bus]);
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(gain);
+    const voice = { name, bus: group.bus, source, gain: gain.gain };
+    source.onended = () => {
+      this.voices = this.voices.filter((other) => other !== voice);
+      gain.disconnect();
+    };
+    this.voices.push(voice);
+    source.start(start, offset);
+  }
+
+  #fadeOut(voice) {
+    const now = this.context.currentTime;
+    voice.gain.setTargetAtTime(0, now, MIX.fadeSeconds / 3);
+    voice.source.stop(now + MIX.fadeSeconds);
+    this.voices = this.voices.filter((other) => other !== voice);
+  }
+
+  /** A hit or miss answers the shot, so the shot steps back. */
+  #quietenShots() {
+    for (const voice of this.voices) {
+      if (voice.bus !== 'shoot') continue;
+      const level = RECORDED_SOUNDS[voice.name].gain * MIX.answeredShotLevel;
+      voice.gain.setTargetAtTime(level, this.context.currentTime + MIX.fadeSeconds, MIX.fadeSeconds);
+    }
+  }
+
+  /** Turns the other buses down for the given time, or back up if it is zero. */
+  #duck(seconds) {
+    const now = this.context.currentTime;
+    for (const name of ['shoot', 'feedback', 'ui']) {
+      const { gain } = this.buses[name];
+      gain.cancelScheduledValues(now);
+      if (seconds > 0) gain.setTargetAtTime(MIX.duckedLevel, now, MIX.fadeSeconds);
+      gain.setTargetAtTime(1, now + seconds, MIX.fadeSeconds * 2);
+    }
   }
 
   #applyVolume() {

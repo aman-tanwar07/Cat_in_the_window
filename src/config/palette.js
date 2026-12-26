@@ -38,8 +38,14 @@ export const PALETTE = Object.freeze({
   hedgeLit: '#42602f',
   grass: '#1c2716',
   grassLit: '#2f4120',
-  paving: '#33353a',
-  pavingLine: '#5a5a58',
+  paving: '#46474a',
+  pavingLine: '#5c5d5e',
+  kerb: '#7c7d7c',
+  road: '#1f2124',
+  roadGrain: '#292c30',
+  water: '#5fc6ea',
+  waterLight: '#b9ecfb',
+  waterDeep: '#2f8fc4',
 });
 
 /** Plaster colours a building section can have. */

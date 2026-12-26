@@ -16,6 +16,11 @@ export class Building {
     return this.windows[id] ?? null;
   }
 
+  /** Windows directly left and right of the given one. */
+  neighboursOf(window) {
+    return this.windows.filter((w) => w.row === window.row && Math.abs(w.col - window.col) === 1);
+  }
+
   get activeTargets() {
     return this.windows.filter((w) => w.hasActiveTarget).map((w) => w.target);
   }

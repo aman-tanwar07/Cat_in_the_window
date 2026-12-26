@@ -32,9 +32,12 @@ export function stepUntil(session, condition, limitMs = 120_000) {
 }
 
 /** A session that has finished its countdown and is in play. */
-export function startPlaying({ levels = [makeLevel()], seed = 1, silhouettes } = {}) {
+export function startPlaying({
+  levels = [makeLevel()], seed = 1, silhouettes, difficulty = 'normal', levelIndex = 0,
+} = {}) {
   const session = new GameSession({ levels, silhouettes, randomSource: seededSource(seed) });
-  session.startNewGame();
+  session.startNewGame(difficulty);
+  if (levelIndex > 0) session.level.load(levelIndex, difficulty);
   finishCountdown(session);
   return session;
 }
@@ -57,7 +60,9 @@ export function emptyWindow(session) {
 /** Hits cats as they appear until the state leaves PLAYING. */
 export function playPerfectly(session) {
   stepUntil(session, () => {
-    for (const target of session.level.building.activeTargets) session.shoot(target.windowId);
+    for (const target of session.level.building.activeTargets) {
+      if (session.silhouettes[target.type].shootable) session.shoot(target.windowId);
+    }
     return session.state !== GameState.PLAYING;
   });
 }

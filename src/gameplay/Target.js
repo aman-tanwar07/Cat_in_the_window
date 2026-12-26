@@ -4,16 +4,22 @@ export const TargetStatus = Object.freeze({
   MISSED: 'MISSED',
 });
 
-/** One silhouette appearance. It leaves ACTIVE exactly once. */
+/** One silhouette appearance. It leaves ACTIVE exactly once, even if it moves. */
 export class Target {
-  constructor({ id, type, windowId, appearedAt, durationMs }) {
+  constructor({ id, type, pose, required = true, windowId, appearedAt, durationMs, moveAt = Infinity }) {
     this.id = id;
     this.type = type;
+    this.pose = pose;
+    this.required = required;
     this.windowId = windowId;
     this.appearedAt = appearedAt;
     this.expiresAt = appearedAt + durationMs;
     this.resolvedAt = null;
     this.status = TargetStatus.ACTIVE;
+    /** When it will set off for a neighbouring window. Infinity: it stays. */
+    this.moveAt = moveAt;
+    /** While it is between two windows: { fromId, startedAt, endsAt }. */
+    this.move = null;
   }
 
   get isActive() {

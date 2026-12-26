@@ -1,9 +1,10 @@
 import { PALETTE as P, PLASTER } from '../config/palette.js';
 import { seededSource } from '../core/Random.js';
-import { CELL_WIDTH, LOBBY_HEIGHT, WALL_MARGIN, groundLevel } from './layout.js';
+import { CELL_WIDTH, FLOOR_HEIGHT, LOBBY_HEIGHT, WALL_MARGIN, groundLevel } from './layout.js';
 import { createLayer, disc, rect } from './PixelArt.js';
 import { drawWindowSurround } from './WindowArt.js';
 import { paintGarden } from './GardenArt.js';
+import { paintShops } from './ShopArt.js';
 
 const ROOF_OVERHANG = 7;
 const WING_WIDTH = 210;
@@ -35,6 +36,7 @@ export function paintBuilding(layout, view, facade) {
 
   for (const window of layout.windows) drawWindowSurround(ctx, window);
   paintGarden(ctx, view, layout, ground);
+  paintShops(ctx, { left: x, right: x + w, ground });
   return canvas;
 }
 
@@ -75,7 +77,7 @@ function paintJoints(ctx, w, h, cols, plasterOf) {
   for (const { x, end } of pipes) {
     rect(ctx, P.metalDark, x, 4, 2, end - 4);
     rect(ctx, P.metal, x, 4, 1, end - 4);
-    for (let y = 30; y < end; y += 50) rect(ctx, P.charcoal, x - 1, y, 4, 2);
+    for (let y = 30; y < end; y += FLOOR_HEIGHT) rect(ctx, P.charcoal, x - 1, y, 4, 2);
   }
 }
 

@@ -6,16 +6,16 @@ export const SAFE_WIDTH = 420;
 export const SAFE_HEIGHT = 360;
 
 export const CELL_WIDTH = 54;
-export const FLOOR_HEIGHT = 50;
+export const FLOOR_HEIGHT = 48;
 export const WALL_MARGIN = 14;
 export const CORNICE_HEIGHT = 14;
 export const LOBBY_HEIGHT = 38;
 export const FRAME_SIZE = 36;
 export const GLASS_INSET = 3;
 export const GLASS_SIZE = FRAME_SIZE - GLASS_INSET * 2;
-const FRAME_OFFSET_Y = 7;
-/** Street space kept below the building inside the safe area. */
-const PAVEMENT_HEIGHT = 16;
+const FRAME_OFFSET_Y = 6;
+/** Room below the building for the road and the sidewalk. */
+export const STREET_HEIGHT = 30;
 
 /**
  * Chooses how many screen pixels one virtual pixel covers. The safe area always
@@ -35,7 +35,7 @@ export function computeView(cssWidth, cssHeight, pixelRatio = 1) {
 }
 
 export function groundLevel(view) {
-  return Math.round(view.height / 2 + SAFE_HEIGHT / 2 - PAVEMENT_HEIGHT);
+  return Math.round(view.height / 2 + SAFE_HEIGHT / 2 - STREET_HEIGHT);
 }
 
 export function layoutBuilding({ rows, cols }, view, centreX = view.width / 2) {

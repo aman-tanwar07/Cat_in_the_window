@@ -1,6 +1,6 @@
 {
   "name": "cat-in-the-window",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "A retro pixel-art reaction arcade game for the browser.",
   "type": "module",

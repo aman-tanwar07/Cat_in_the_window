@@ -1,4 +1,5 @@
-import { DEFAULT_PREFERENCES } from '../config/settings.js';
+import { DEFAULT_DIFFICULTY, DIFFICULTIES } from '../config/difficulty.js';
+import { AIM_MODES, DEFAULT_PREFERENCES, SENSITIVITY } from '../config/settings.js';
 
 const KEY = 'cat-in-the-window';
 
@@ -11,19 +12,26 @@ function browserStorage() {
   }
 }
 
-/** High score and preferences. Without usable storage, values last for the session. */
+/**
+ * High scores per difficulty and preferences. Without usable storage, values
+ * last for the session.
+ */
 export class SaveManager {
   constructor(storage = browserStorage()) {
     this.storage = storage;
     const saved = this.#read();
-    this.highScore = Number.isFinite(saved.highScore) ? Math.max(0, saved.highScore) : 0;
+    this.highScores = sanitiseHighScores(saved);
     this.preferences = sanitisePreferences(saved.preferences);
   }
 
-  /** Returns true when the score is a new record. */
-  submitScore(score) {
-    if (score <= this.highScore) return false;
-    this.highScore = score;
+  highScore(difficulty) {
+    return this.highScores[difficulty] ?? 0;
+  }
+
+  /** Returns true when the score is a new record for that difficulty. */
+  submitScore(score, difficulty) {
+    if (score <= this.highScore(difficulty)) return false;
+    this.highScores[difficulty] = score;
     this.#write();
     return true;
   }
@@ -43,7 +51,7 @@ export class SaveManager {
   }
 
   #write() {
-    const data = { highScore: this.highScore, preferences: this.preferences };
+    const data = { highScores: this.highScores, preferences: this.preferences };
     try {
       this.storage?.setItem(KEY, JSON.stringify(data));
     } catch {
@@ -52,12 +60,28 @@ export class SaveManager {
   }
 }
 
+const validScore = (value) => (Number.isFinite(value) ? Math.max(0, value) : 0);
+
+/** Version 1 had one highScore. It was earned under today's Normal rules. */
+function sanitiseHighScores({ highScore, highScores }) {
+  const scores = Object.fromEntries(
+    Object.keys(DIFFICULTIES).map((id) => [id, validScore(highScores?.[id])]),
+  );
+  scores[DEFAULT_DIFFICULTY] = Math.max(scores[DEFAULT_DIFFICULTY], validScore(highScore));
+  return scores;
+}
+
 function sanitisePreferences(value) {
   const saved = value ?? {};
-  const { volume, muted, reduceMotion } = DEFAULT_PREFERENCES;
-  return {
-    volume: Number.isFinite(saved.volume) ? Math.min(1, Math.max(0, saved.volume)) : volume,
-    muted: typeof saved.muted === 'boolean' ? saved.muted : muted,
-    reduceMotion: typeof saved.reduceMotion === 'boolean' ? saved.reduceMotion : reduceMotion,
-  };
+  const preferences = { ...DEFAULT_PREFERENCES };
+  const between = (number, min, max) => Math.min(max, Math.max(min, number));
+  if (Number.isFinite(saved.volume)) preferences.volume = between(saved.volume, 0, 1);
+  if (typeof saved.muted === 'boolean') preferences.muted = saved.muted;
+  if (typeof saved.reduceMotion === 'boolean') preferences.reduceMotion = saved.reduceMotion;
+  if (Object.hasOwn(DIFFICULTIES, saved.difficulty)) preferences.difficulty = saved.difficulty;
+  if (AIM_MODES.includes(saved.aimMode)) preferences.aimMode = saved.aimMode;
+  if (Number.isFinite(saved.sensitivity)) {
+    preferences.sensitivity = between(saved.sensitivity, SENSITIVITY.min, SENSITIVITY.max);
+  }
+  return preferences;
 }

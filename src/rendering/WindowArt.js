@@ -60,7 +60,9 @@ function paintCasement(ctx, light, dark) {
 }
 
 /** Draws the glass and silhouette. lightLevel runs from 0 (dark) to 1 (lit). */
-export function drawWindow(ctx, { x, y }, { lightLevel, silhouette, id = 0 }) {
+export function drawWindow(ctx, { x, y }, {
+  lightLevel, silhouette, golden = false, flip = false, slide = 0, curtain = null, sparkle = null, id = 0,
+}) {
   const gx = x + GLASS_INSET;
   const gy = y + GLASS_INSET;
   const { dark, lit } = glassLayers();
@@ -71,12 +73,42 @@ export function drawWindow(ctx, { x, y }, { lightLevel, silhouette, id = 0 }) {
     ctx.globalAlpha = 1;
   }
   if (silhouette) {
-    const sprite = getSprite(silhouette);
-    ctx.drawImage(
-      sprite,
-      gx + Math.round((GLASS_SIZE - sprite.width) / 2),
-      gy + GLASS_SIZE - sprite.height,
-    );
+    const sprite = getSprite(silhouette, { golden, flip });
+    const sx = gx + Math.round((GLASS_SIZE - sprite.width) / 2 + slide * GLASS_SIZE);
+    const sy = gy + GLASS_SIZE - sprite.height;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(gx, gy, GLASS_SIZE, GLASS_SIZE);
+    ctx.clip();
+    ctx.drawImage(sprite, sx, sy);
+    if (golden && sparkle !== null) drawSparkles(ctx, sx, sy, sprite, sparkle);
+    ctx.restore();
+  }
+  if (curtain) drawCurtain(ctx, curtain === 'left' ? gx : gx + GLASS_SIZE - CURTAIN_WIDTH, gy, lightLevel);
+}
+
+/** Two small glints that take turns on a golden cat. */
+function drawSparkles(ctx, x, y, sprite, time) {
+  [[0.25, 0.35], [0.62, 0.62]].forEach(([fx, fy], i) => {
+    const t = ((time / 700 + i * 0.5) % 1);
+    if (t > 0.4) return;
+    const size = t > 0.1 && t < 0.3 ? 2 : 1;
+    const cx = x + Math.round(sprite.width * fx);
+    const cy = y + Math.round(sprite.height * fy);
+    rect(ctx, '#fff3bf', cx - size, cy, size * 2 + 1, 1);
+    rect(ctx, '#fff3bf', cx, cy - size, 1, size * 2 + 1);
+  });
+}
+
+const CURTAIN_WIDTH = 9;
+
+/** One half-drawn curtain. It hangs in front of whoever is in the window. */
+function drawCurtain(ctx, x, y, lightLevel) {
+  const lit = lightLevel > 0.5;
+  rect(ctx, lit ? '#a5643a' : '#2a2422', x, y + 1, CURTAIN_WIDTH, GLASS_SIZE - 1);
+  for (let i = 1; i < CURTAIN_WIDTH; i += 3) {
+    rect(ctx, lit ? '#8a4f2c' : '#221d1c', x + i, y + 1, 1, GLASS_SIZE - 1);
+    rect(ctx, lit ? '#bf7b49' : '#322b28', x + i + 1, y + 1, 1, GLASS_SIZE - 1);
   }
 }
 

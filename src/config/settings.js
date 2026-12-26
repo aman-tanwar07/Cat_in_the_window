@@ -1,3 +1,5 @@
+import { DEFAULT_DIFFICULTY } from './difficulty.js';
+
 /** Rules and timings that apply to every level. All durations are in milliseconds. */
 export const RULES = Object.freeze({
   startingLives: 3,
@@ -41,4 +43,11 @@ export const DEFAULT_PREFERENCES = Object.freeze({
   volume: 0.6,
   muted: false,
   reduceMotion: false,
+  difficulty: DEFAULT_DIFFICULTY,
+  aimMode: 'direct',
+  sensitivity: 1,
 });
+
+/** 'direct' follows the system cursor; 'sensitivity' moves a crosshair of its own. */
+export const AIM_MODES = Object.freeze(['direct', 'sensitivity']);
+export const SENSITIVITY = Object.freeze({ min: 0.25, max: 2.5, step: 0.05 });

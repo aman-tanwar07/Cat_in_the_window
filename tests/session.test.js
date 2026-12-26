@@ -253,15 +253,16 @@ test('invalid state transitions are refused', () => {
 test('a new silhouette type works from configuration alone', () => {
   const silhouettes = {
     ...SILHOUETTES,
-    dog: { sprite: 'dog', shootable: false, escapeCostsLife: false, points: 0 },
+    owl: { poses: ['owl'], shootable: false, required: false, escapeCostsLife: false, points: 0 },
   };
   const session = startPlaying({
     silhouettes,
-    levels: [makeLevel({ silhouettes: [{ type: 'dog', weight: 1 }], spawnIntervalMs: [5000, 5000] })],
+    levels: [makeLevel({ silhouettes: [{ type: 'owl', weight: 1 }], spawnIntervalMs: [5000, 5000] })],
   });
-  const dog = waitForTarget(session);
-  assert.equal(session.shoot(dog.windowId), 'incorrect');
+  const owl = waitForTarget(session);
+  assert.equal(owl.pose, 'owl');
+  assert.equal(session.shoot(owl.windowId), 'incorrect');
   assert.equal(session.score.lives, 2);
-  stepUntil(session, () => !dog.isActive);
+  stepUntil(session, () => !owl.isActive);
   assert.equal(session.score.lives, 2);
 });
