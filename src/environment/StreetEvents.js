@@ -1,4 +1,4 @@
-import { BUS_STOP_X, FRIEND_DISTANCE, REACTIONS, STREET } from '../config/street.js';
+import { BUS_STOP_X, FRIEND_DISTANCE, PEOPLE, REACTIONS, STREET } from '../config/street.js';
 import { Random } from '../core/Random.js';
 
 /** Distances along the bus, measured from its centre. */
@@ -6,7 +6,7 @@ export const BUS_LENGTH = 164;
 export const FRONT_DOOR_X = 66;
 
 /** Depth of the sidewalk below the building line. */
-const SIDEWALK_Y = [24, 26];
+const SIDEWALK_Y = [24, 26, 28];
 const DOOR_Y = 18;
 const BRAKE_MS = 2600;
 const DOOR_MS = 550;
@@ -86,11 +86,14 @@ export class StreetEvents {
     this.lastReaction = reaction.id;
     actor.reaction = { ...reaction, age: 0, isWet: true };
 
-    const friend = this.actors.find((a) => a !== actor && Math.abs(a.x - actor.x) <= FRIEND_DISTANCE);
-    if (!friend || !reaction.friend || !this.#canReact(friend)) return;
-    // The same duration keeps the two together.
+    if (!reaction.friend) return;
+    // The same duration keeps the group together.
     const { stops, durationMs } = reaction;
-    friend.reaction = { id: reaction.friend, stops, durationMs, age: 0, isWet: false };
+    for (const friend of this.actors) {
+      const isClose = Math.abs(friend.x - actor.x) <= FRIEND_DISTANCE;
+      if (friend === actor || !isClose || !this.#canReact(friend)) continue;
+      friend.reaction = { id: reaction.friend, stops, durationMs, age: 0, isWet: false };
+    }
   }
 
   #updateReactions(deltaMs) {
@@ -120,42 +123,40 @@ export class StreetEvents {
     yield* this.#stroll([this.#actor('aman', this.#side())]);
   }
 
-  * together() {
-    const side = this.#side();
-    const [first, second] = this.random.shuffled(['aman', 'kenta']);
-    const leader = this.#actor(first, side);
-    if (this.random.next() < this.config.waitForFriendChance) {
-      yield* this.#meetFirst(leader, second, side);
-      return;
-    }
-    const follower = this.#actor(second, side, { behind: 20 + this.random.next() * 8, y: SIDEWALK_Y[1] });
-    follower.speed = leader.speed;
-    yield* this.#stroll([leader, follower]);
+  * kotaAlone() {
+    yield* this.#stroll([this.#actor('kota', this.#side())]);
   }
 
-  /** One arrives early, waits, and they go on together. */
-  * #meetFirst(early, lateWho, side) {
+  * together() {
+    const side = this.#side();
+    const group = this.#group();
+    if (this.random.next() < this.config.waitForFriendChance) yield* this.#meetFirst(group, side);
+    else yield* this.#stroll(this.#line(group, side, 20 + this.random.next() * 8));
+  }
+
+  /** One arrives early, waits for the rest, and they go on together. */
+  * #meetFirst([first, ...rest], side) {
+    const early = this.#actor(first, side);
     const spot = side * -(20 + this.random.next() * 60);
     yield* this.#all([this.#walkTo(early, spot)]);
     this.#stand(early, 'wait');
     yield* this.#pause(this.random.range([1500, 3000]));
-    const late = this.#actor(lateWho, side, { y: SIDEWALK_Y[1] });
-    late.speed = this.random.range(this.config.walkSpeed) * 1.25;
+    const late = this.#line(rest, side, 22, 1);
+    late.forEach((actor) => { actor.speed *= 1.25; });
     early.facing = side;
     this.#stand(early, 'idle');
-    yield* this.#all([this.#walkTo(late, spot + side * 22)]);
-    this.#stand(late, 'idle');
+    yield* this.#all(late.map((actor, i) => this.#arriveAt(actor, spot + side * 22 * (i + 1))));
     yield* this.#pause(700);
-    late.speed = early.speed;
+    late.forEach((actor) => { actor.speed = early.speed; });
     early.facing = -side;
-    yield* this.#stroll([early, late]);
+    yield* this.#stroll([early, ...late]);
   }
 
+  /** They come from both sides and pass each other. */
   * crossing() {
-    yield* this.#stroll([
-      this.#actor('aman', -1, { y: SIDEWALK_Y[1] }),
-      this.#actor('kenta', 1),
-    ]);
+    const [first, ...rest] = this.#group();
+    const side = this.#side();
+    yield* this.#stroll([this.#actor(first, side), ...this.#line(rest, -side, 22, 1)]);
   }
 
   * busPassing() {
@@ -170,11 +171,8 @@ export class StreetEvents {
   * catchBus() {
     const late = this.random.next() < this.config.runForBusChance;
     const side = this.#side();
-    const actors = [
-      this.#actor('aman', side),
-      this.#actor('kenta', side, { behind: 20, y: SIDEWALK_Y[1] }),
-    ];
-    const spots = [BUS_STOP_X - 4, BUS_STOP_X - 26];
+    const actors = this.#line(this.#group(), side, 20);
+    const spots = actors.map((_, i) => BUS_STOP_X - 4 - i * 22);
     if (side > 0) spots.reverse();
 
     if (late) {
@@ -190,13 +188,11 @@ export class StreetEvents {
       yield* this.#board(bus, actors);
       return;
     }
-    actors[1].speed = actors[0].speed;
     yield* this.#all(actors.map((actor, i) => this.#walkTo(actor, spots[i])));
     actors[0].facing = -1;
-    this.#stand(actors[0], 'wait');
-    this.#stand(actors[1], 'idle');
+    actors.forEach((actor, i) => this.#stand(actor, i === 0 ? 'wait' : 'idle'));
     yield* this.#pause(this.random.range([1800, 3600]));
-    // The bus comes from the left, so both look that way.
+    // The bus comes from the left, so everyone looks that way.
     actors.forEach((actor) => { actor.facing = -1; this.#stand(actor, 'look'); });
     const bus = this.#createBus(1);
     yield* this.#busArrives(bus);
@@ -292,6 +288,26 @@ export class StreetEvents {
   /** Left or right edge of the screen, as -1 or 1. */
   #side() {
     return this.random.next() < 0.5 ? -1 : 1;
+  }
+
+  /** Who takes part: everyone, or a random two. */
+  #group() {
+    const people = this.random.shuffled(PEOPLE);
+    return this.random.next() < this.config.everyoneChance ? people : people.slice(0, 2);
+  }
+
+  /** People who enter one behind the other at the same speed. */
+  #line(group, side, gap, firstDepth = 0) {
+    const actors = group.map((who, i) => this.#actor(who, side, {
+      behind: i * gap, y: SIDEWALK_Y[(i + firstDepth) % SIDEWALK_Y.length],
+    }));
+    actors.forEach((actor) => { actor.speed = actors[0].speed; });
+    return actors;
+  }
+
+  * #arriveAt(actor, x) {
+    yield* this.#walkTo(actor, x);
+    this.#stand(actor, 'idle');
   }
 
   #actor(who, side, { behind = 0, y = SIDEWALK_Y[0] } = {}) {

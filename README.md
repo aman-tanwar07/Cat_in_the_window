@@ -4,7 +4,7 @@ A retro pixel-art reaction game for the browser. Lights flick on and off across 
 
 The setting is inspired by photos of a real residence on a winter night: terracotta, yellow and pale plaster, white-framed windows, bare trees and cold white lamps. The photos themselves are not in the game.
 
-Down on the street, Aman and Kenta go for walks and now and then catch the 88. Hit them with water and they react. They, the bus and the four shop boards never affect score, lives or combo.
+Down on the street, Aman, Kenta and Kota go for walks and now and then catch the 88. Hit them with water and they react. They, the bus and the four shop boards never affect score, lives or combo.
 
 All artwork is original and drawn by the code. Game starts, hits, mistakes, wins and losses use custom recordings; interface blips are synthesised. Shots are silent, so they never cover the hit sound. There are no accounts and no server.
 
@@ -125,13 +125,13 @@ Lives, combo tiers, countdown length and grace periods are in `src/config/settin
 
 ## Street events
 
-`src/config/street.js` holds the chance of each event as a `weight` (they add up to 100, so read them as percent), the pause between events (`delayMs`), the chance of a longer quiet spell, and how often the two wait for each other or run for the bus. A weight of 0 switches an event off. `BUS_NUMBER` is there too.
+`src/config/street.js` holds the chance of each event as a `weight` (they add up to 100, so read them as percent), the pause between events (`delayMs`), the chance of a longer quiet spell, and how often all three take part, wait for each other or run for the bus. A weight of 0 switches an event off. `BUS_NUMBER` is there too.
 
 **A new event:** add its id and weight to `events`, then a method with the same name in `StreetEvents.js`. Existing ones such as `crossing` are three lines long.
 
-**Reactions to water:** `REACTIONS` in `street.js` lists them with their chance, length and what the friend does. A new one needs an entry there and its look in `LOOKS` in `src/rendering/ActorArt.js`.
+**Reactions to water:** `REACTIONS` in `street.js` lists them with their chance, length and what the others do. A new one needs an entry there and its look in `LOOKS` in `src/rendering/ActorArt.js`.
 
-**A new person:** in `src/rendering/CharacterArt.js`, add a head (side, front, back) to `HEADS` and colours and clothing to `PEOPLE`. All walking, running, waiting and boarding frames are built from those. Then use the name in an event.
+**A new person:** in `src/rendering/CharacterArt.js`, add a head (side, front, back) to `HEADS` and colours and clothing to `PEOPLE`. All walking, running, waiting and boarding frames are built from those. Then add the name to `PEOPLE` in `street.js`, which puts them in all shared events. For walks alone, add an event like `kotaAlone`.
 
 **A new vehicle:** follow `BusArt.js`, and draw it in `drawStreetLife()` in `StreetArt.js`.
 

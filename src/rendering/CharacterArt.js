@@ -18,11 +18,20 @@ const HEADS = {
     front: ['.h.hh.hh..', '..hhhhhhhh', '.hhHhhHhh.', 'hhhhhhhhhh', '.hhhhhhhhh', '.hhshhshh.', '.hsEhsEsh.', '..ssssss..', '..ssSsss..', '...ssss...', '...SSSS...'],
     back: ['..hh.hh.h.', '.hhhhhhhh.', 'hhhHhhHhhh', '.hhhhhhhhh', 'hhHhhhhHh.', '.hhhhHhhhh', '.hhHhhhhh.', 'hhhhhhhhhh', '.hhhhhHh..', '..hhhhh...', '...h.hh...'],
   },
+  kota: {
+    side: ['...hrhh...', '.hhHrhHhh.', 'hhHhhHhhhh', 'hhhhhhHhhh', 'hHhhhshhss', 'hhhhssssEs', 'hhhsssssss', 'hhh.sssssS', '.h..ssssS.', '....ssss..', '....SSSS..'],
+    front: ['...hhhh...', '.hhHrrHhh.', 'hhHhhhhHhh', 'hhhhsshhhh', 'hhssssssHh', 'hssEssEssh', '.ssssssss.', '..sssSss..', '..ssmmss..', '...ssss...', '...SSSS...'],
+    back: ['...hrrh...', '.hhHrhHhh.', 'hhHhhhhHhh', 'hhhhHhhhhh', 'hHhhhhHhhh', 'hhhhHhhhHh', 'shhhhhhhhs', '.hHhhhhHh.', '..hhhHhh..', '..hhhhhh..', '...ssss...'],
+  },
 };
 
 /**
  * Everything that makes a person recognisable. To add someone, add an entry
- * here with a matching entry in HEADS.
+ * here with a matching entry in HEADS, and the name to PEOPLE in config/street.js.
+ *
+ * collar   'hood', 'high' (up to the chin) or 'fold'.
+ * stripe   Colour of a stripe down the trousers, if any.
+ * clasps   Colour of metal clasps on the front, if any.
  */
 const PEOPLE = {
   aman: {
@@ -30,14 +39,21 @@ const PEOPLE = {
     jacket: '#c98a35', jacketLight: '#e6ac55', jacketDark: '#925d21',
     jeans: '#777e87', jeansLight: '#979ea6', jeansDark: '#555b63',
     shoes: '#17181a', skin: '#c58d66', shirt: '#e9e6dc',
-    openJacket: true, hood: true, handsInPockets: false,
+    openJacket: true, quilted: true, collar: 'hood', handsInPockets: false,
   },
   kenta: {
     head: { h: '#1b1a1f', H: '#47454f', s: '#dcae8a', S: '#b98a69', b: '#1b1a1f', E: '#17131a' },
     jacket: '#292b31', jacketLight: '#535863', jacketDark: '#17181c',
     jeans: '#6b7077', jeansLight: '#8a9097', jeansDark: '#4c5157',
     shoes: '#101113', skin: '#dcae8a', shirt: '#292b31',
-    openJacket: false, hood: false, handsInPockets: true,
+    openJacket: false, quilted: true, collar: 'high', handsInPockets: true,
+  },
+  kota: {
+    head: { h: '#d9b45c', H: '#f0d48a', r: '#6e5426', s: '#e0b18c', S: '#b98766', m: '#b4705e', E: '#1b1512' },
+    jacket: '#4e382b', jacketLight: '#7a5b47', jacketDark: '#33241b',
+    jeans: '#45484c', jeansLight: '#d3d6d8', jeansDark: '#303337',
+    shoes: '#101113', skin: '#e0b18c', shirt: '#17181b', stripe: '#d3d6d8', clasps: '#dfe3e6',
+    openJacket: false, quilted: false, collar: 'fold', handsInPockets: false,
   },
 };
 
@@ -155,6 +171,7 @@ function paintLeg(ctx, person, hipX, hipY, foot, color, light) {
   limb(ctx, color, hipX, hipY, kneeX, kneeY, 5);
   limb(ctx, color, kneeX, kneeY, footX, footY - 1, 5);
   if (light !== color) limb(ctx, light, hipX + 1, hipY + 1, kneeX + 1, kneeY, 1);
+  if (light === person.stripe) limb(ctx, light, kneeX + 1, kneeY, footX + 1, footY - 1, 1);
   rect(ctx, person.shoes, footX - 2, footY, 7, 2);
 }
 
@@ -167,10 +184,11 @@ function paintSideTorso(ctx, person, cx, top, lean) {
     rect(ctx, person.jacket, left, top + i, width, 1);
     rect(ctx, person.jacketDark, left, top + i, 2, 1);
     rect(ctx, person.jacketLight, left + width - 2, top + i, 1, 1);
-    if (i % 4 === 3) rect(ctx, person.jacketDark, left + 1, top + i, width - 2, 1);
+    if (person.quilted && i % 4 === 3) rect(ctx, person.jacketDark, left + 1, top + i, width - 2, 1);
     if (person.openJacket) rect(ctx, person.shirt, left + width - 1, top + i, 1, 1);
   }
   if (person.openJacket) rect(ctx, person.shirt, cx - 1, top + 14, 5, 1);
+  if (person.clasps) rect(ctx, person.clasps, cx + 4 + lean, top + 3, 2, 1);
 }
 
 function paintArm(ctx, person, x, y, swing, { running, far, moving }) {
@@ -201,7 +219,7 @@ function paintUpright(ctx, who, person, view, { breath = 0, step = 0, headView =
   [CENTRE - 6, CENTRE + 1].forEach((x, i) => {
     const bottom = FLOOR - 2 - Math.round(lift[i]);
     rect(ctx, person.jeans, x, 24, 5, bottom - 24);
-    rect(ctx, i === 0 ? person.jeansLight : person.jeansDark, i === 0 ? x : x + 4, 25, 1, bottom - 26);
+    rect(ctx, person.stripe ?? (i === 0 ? person.jeansLight : person.jeansDark), i === 0 ? x : x + 4, 25, 1, bottom - 26);
     rect(ctx, person.shoes, x, bottom, 5, 2);
   });
   rect(ctx, person.jeansDark, CENTRE - 1, 26, 2, 2);
@@ -209,7 +227,7 @@ function paintUpright(ctx, who, person, view, { breath = 0, step = 0, headView =
   for (let i = 0; i < 14; i += 1) {
     const inset = i === 0 ? 2 : i === 1 || i === 13 ? 1 : 0;
     rect(ctx, person.jacket, CENTRE - 6 + inset, top + i, 12 - inset * 2, 1);
-    if (i % 4 === 3) rect(ctx, person.jacketDark, CENTRE - 5, top + i, 10, 1);
+    if (person.quilted && i % 4 === 3) rect(ctx, person.jacketDark, CENTRE - 5, top + i, 10, 1);
   }
   rect(ctx, person.jacketLight, CENTRE - 5, top + 2, 1, 10);
   rect(ctx, person.jacketDark, CENTRE + 4, top + 2, 1, 10);
@@ -217,7 +235,11 @@ function paintUpright(ctx, who, person, view, { breath = 0, step = 0, headView =
     if (person.openJacket) {
       rect(ctx, person.shirt, CENTRE - 2, top, 4, 15);
       rect(ctx, '#bdbab0', CENTRE - 2, top + 4, 1, 10);
-    } else rect(ctx, person.jacketLight, CENTRE, top, 1, 14);
+    } else rect(ctx, person.quilted ? person.jacketLight : person.jacketDark, CENTRE, top, 1, 14);
+    if (person.clasps) {
+      rect(ctx, person.clasps, CENTRE - 2, top + 3, 3, 1);
+      rect(ctx, person.clasps, CENTRE - 2, top + 6, 3, 1);
+    }
   }
   // Arms hang at the sides and move a little with each step.
   [[CENTRE - 9, step], [CENTRE + 6, -step]].forEach(([x, swing], i) => {
@@ -235,12 +257,12 @@ function paintUpright(ctx, who, person, view, { breath = 0, step = 0, headView =
     if (!person.handsInPockets) rect(ctx, person.skin, x, top + length + 1, 3, 2);
   });
 
-  if (view === 'back' && person.hood) {
+  if (view === 'back' && person.collar === 'hood') {
     rect(ctx, person.jacketDark, CENTRE - 5, top, 10, 6);
     rect(ctx, person.jacketLight, CENTRE - 4, top, 8, 4);
     rect(ctx, person.jacket, CENTRE - 3, top + 1, 6, 4);
   }
-  paintHead(ctx, who, headView, CENTRE - (who === 'kenta' ? 5 : 4), top - 11);
+  paintHead(ctx, who, headView, CENTRE - Math.floor(HEADS[who][headView][0].length / 2), top - 11);
   paintCollar(ctx, person, view, CENTRE, top);
 }
 
@@ -253,9 +275,22 @@ function paintHead(ctx, who, view, x, y) {
   });
 }
 
-/** Kenta's collar stands up to the chin; Aman's hood lies on the shoulders. */
 function paintCollar(ctx, person, view, x, top) {
-  if (!person.hood) {
+  if (person.collar === 'fold') {
+    if (view === 'side') {
+      rect(ctx, person.jacketLight, x - 4, top - 1, 7, 1);
+      rect(ctx, person.jacketDark, x - 4, top, 7, 1);
+      return;
+    }
+    rect(ctx, person.jacketLight, x - 4, top - 1, 8, 2);
+    if (view === 'back') return;
+    // Open at the neck, with the dark T-shirt showing.
+    rect(ctx, person.shirt, x - 1, top - 1, 2, 3);
+    rect(ctx, person.jacketLight, x - 4, top + 1, 3, 1);
+    rect(ctx, person.jacketLight, x + 1, top + 1, 3, 1);
+    return;
+  }
+  if (person.collar === 'high') {
     const [left, width] = view === 'side' ? [x - 3, 7] : [x - 4, 8];
     rect(ctx, person.jacket, left, top - 2, width, 3);
     rect(ctx, person.jacketLight, left, top - 2, width, 1);

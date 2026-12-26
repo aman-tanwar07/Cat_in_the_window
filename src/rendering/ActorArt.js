@@ -4,7 +4,7 @@ import { rect } from './PixelArt.js';
 import { drawText, textWidth } from './PixelFont.js';
 
 const HEAD_HEIGHT = 38;
-const UMBRELLAS = { aman: ['#2f8f8a', '#4fb8b0'], kenta: ['#b23a35', '#d8605a'] };
+const UMBRELLAS = { aman: ['#2f8f8a', '#4fb8b0'], kenta: ['#b23a35', '#d8605a'], kota: ['#4a5fa8', '#7288cf'] };
 
 /**
  * How each reaction to water looks. A function gets the time since the splash

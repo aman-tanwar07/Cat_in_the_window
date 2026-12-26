@@ -1,13 +1,18 @@
+/** Everyone who can appear. Their looks are in rendering/CharacterArt.js. */
+export const PEOPLE = Object.freeze(['aman', 'kenta', 'kota']);
+
 /**
  * Life on the street. Purely decorative and independent of the game rules.
  *
- * weight     Relative chance. The defaults add up to 100, so they read as percent.
+ * weight     Relative chance. '<name>Alone' is a walk by that person. The
+ *            defaults add up to 100, so they read as percent.
  * delayMs    Quiet time between two events.
  */
 export const STREET = Object.freeze({
   events: Object.freeze([
-    { id: 'kentaAlone', weight: 15 },
-    { id: 'amanAlone', weight: 15 },
+    { id: 'kentaAlone', weight: 10 },
+    { id: 'amanAlone', weight: 10 },
+    { id: 'kotaAlone', weight: 10 },
     { id: 'together', weight: 25 },
     { id: 'busPassing', weight: 25 },
     { id: 'crossing', weight: 10 },
@@ -18,7 +23,9 @@ export const STREET = Object.freeze({
   /** Now and then the street stays empty for longer. */
   quietChance: 0.15,
   quietFactor: 1.8,
-  /** Share of walks together where one is early and waits for the other. */
+  /** Share of shared events with everyone; the others have a random two. */
+  everyoneChance: 0.5,
+  /** Share of walks together where one is early and waits for the rest. */
   waitForFriendChance: 0.3,
   /** Share of bus catches where they are late and have to run. */
   runForBusChance: 0.35,
@@ -29,13 +36,13 @@ export const STREET = Object.freeze({
 });
 
 /**
- * What Aman and Kenta do when water hits them. Only for fun: it never changes
+ * What the people on the street do when water hits them. Only for fun: it never changes
  * the score, the lives or the combo.
  *
  * weight   Relative chance. The same reaction never comes twice in a row.
  * stops    They stand still meanwhile; otherwise they keep walking.
  * walking  Only chosen while they are on the move.
- * friend   What the other one does if close by.
+ * friend   What the others do if close by.
  */
 export const REACTIONS = Object.freeze([
   { id: 'startled', weight: 20, durationMs: 900, stops: true, friend: 'laugh' },
@@ -46,7 +53,7 @@ export const REACTIONS = Object.freeze([
   { id: 'flee', weight: 15, durationMs: 1500, stops: false, walking: true, friend: 'flee' },
   { id: 'umbrella', weight: 15, durationMs: 6000, stops: false },
 ]);
-/** How close the other one must be to join in, in scene pixels. */
+/** How close the others must be to join in, in scene pixels. */
 export const FRIEND_DISTANCE = 60;
 
 /** Where the bus stop stands, in scene pixels right of the screen's centre. */
