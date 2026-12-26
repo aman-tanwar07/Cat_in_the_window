@@ -3,12 +3,12 @@ import { Random } from '../core/Random.js';
 import { SampleLibrary } from './SampleLibrary.js';
 import { SOUNDS } from './sounds.js';
 
-const BUSES = ['shoot', 'feedback', 'ui', 'state'];
+const BUSES = ['feedback', 'ui', 'state'];
 
 /**
  * Plays recorded sounds and small synthesised interface sounds.
  *
- * Every group feeds a bus (shoot, feedback, ui or state), and all buses feed one
+ * Every group feeds a bus (feedback, ui or state), and all buses feed one
  * master volume with a limiter, so mute and volume always cover everything.
  */
 export class AudioManager {
@@ -71,7 +71,6 @@ export class AudioManager {
     const duration = buffer.duration - offset;
     const active = this.voices.filter((voice) => voice.name === name);
     if (active.length >= group.maxVoices) this.#fadeOut(active[0]);
-    if (group.bus === 'feedback') this.#quietenShots();
     if (group.bus === 'state') this.#duck(delay + duration);
 
     const gain = context.createGain();
@@ -80,7 +79,7 @@ export class AudioManager {
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.connect(gain);
-    const voice = { name, bus: group.bus, source, gain: gain.gain };
+    const voice = { name, source, gain: gain.gain };
     source.onended = () => {
       this.voices = this.voices.filter((other) => other !== voice);
       gain.disconnect();
@@ -96,19 +95,10 @@ export class AudioManager {
     this.voices = this.voices.filter((other) => other !== voice);
   }
 
-  /** A hit or miss answers the shot, so the shot steps back. */
-  #quietenShots() {
-    for (const voice of this.voices) {
-      if (voice.bus !== 'shoot') continue;
-      const level = RECORDED_SOUNDS[voice.name].gain * MIX.answeredShotLevel;
-      voice.gain.setTargetAtTime(level, this.context.currentTime + MIX.fadeSeconds, MIX.fadeSeconds);
-    }
-  }
-
   /** Turns the other buses down for the given time, or back up if it is zero. */
   #duck(seconds) {
     const now = this.context.currentTime;
-    for (const name of ['shoot', 'feedback', 'ui']) {
+    for (const name of ['feedback', 'ui']) {
       const { gain } = this.buses[name];
       gain.cancelScheduledValues(now);
       if (seconds > 0) gain.setTargetAtTime(MIX.duckedLevel, now, MIX.fadeSeconds);
@@ -136,18 +126,6 @@ function createOutput(context) {
   return master;
 }
 
-const noiseBuffers = new WeakMap();
-
-function noiseBuffer(context) {
-  if (!noiseBuffers.has(context)) {
-    const buffer = context.createBuffer(1, context.sampleRate / 4, context.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
-    noiseBuffers.set(context, buffer);
-  }
-  return noiseBuffers.get(context);
-}
-
 /** Nodes are released by the browser once their source has stopped. */
 export function scheduleSound(context, destination, parts, when) {
   for (const part of parts) {
@@ -159,23 +137,11 @@ export function scheduleSound(context, destination, parts, when) {
     envelope.gain.exponentialRampToValueAtTime(0.0008, end);
     envelope.connect(destination);
 
-    let source;
-    let frequency;
-    if (part.kind === 'noise') {
-      source = context.createBufferSource();
-      source.buffer = noiseBuffer(context);
-      const filter = context.createBiquadFilter();
-      filter.type = 'bandpass';
-      frequency = filter.frequency;
-      source.connect(filter).connect(envelope);
-    } else {
-      source = context.createOscillator();
-      source.type = part.wave;
-      frequency = source.frequency;
-      source.connect(envelope);
-    }
-    frequency.setValueAtTime(part.from, start);
-    if (part.to !== part.from) frequency.exponentialRampToValueAtTime(part.to, end);
+    const source = context.createOscillator();
+    source.type = part.wave;
+    source.frequency.setValueAtTime(part.from, start);
+    if (part.to !== part.from) source.frequency.exponentialRampToValueAtTime(part.to, end);
+    source.connect(envelope);
     source.start(start);
     source.stop(end + 0.01);
   }

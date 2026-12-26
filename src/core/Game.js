@@ -17,7 +17,7 @@ const FADE_MS = 200;
 /** Result screens wait a moment, so the last shot is seen and a stray click hits nothing. */
 const RESULT_DELAY_MS = 850;
 const WIDE_VIEW = 600;
-/** The recorded hit or miss follows the shot, in step with the splash. */
+/** The hit or miss sound starts just after the shot, in step with the splash. */
 const ANSWER_DELAY_S = 0.06;
 /** Browsers may send Escape to the page as well after ending the mouse capture. */
 const CAPTURE_LOST_GRACE_MS = 300;
@@ -211,7 +211,6 @@ export class Game {
     const layout = this.#runLayout();
     const windowId = windowAt(layout, point.x, point.y);
     this.lastShot = point;
-    this.audio.play('shoot');
     this.effects.shot(point.x, point.y, {
       muzzle: { x: view.width / 2 + (point.x - view.width / 2) * 0.4, y: view.height },
       frame: layout.windows[windowId],

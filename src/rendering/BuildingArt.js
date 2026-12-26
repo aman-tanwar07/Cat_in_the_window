@@ -4,7 +4,7 @@ import { CELL_WIDTH, FLOOR_HEIGHT, LOBBY_HEIGHT, WALL_MARGIN, groundLevel } from
 import { createLayer, disc, rect } from './PixelArt.js';
 import { drawWindowSurround } from './WindowArt.js';
 import { paintGarden } from './GardenArt.js';
-import { paintShops } from './ShopArt.js';
+import { paintShopBoards } from './ShopArt.js';
 
 const ROOF_OVERHANG = 7;
 const WING_WIDTH = 210;
@@ -36,7 +36,7 @@ export function paintBuilding(layout, view, facade) {
 
   for (const window of layout.windows) drawWindowSurround(ctx, window);
   paintGarden(ctx, view, layout, ground);
-  paintShops(ctx, { left: x, right: x + w, ground });
+  paintShopBoards(ctx, { left: x, right: x + w, ground });
   return canvas;
 }
 

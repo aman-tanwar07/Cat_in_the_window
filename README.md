@@ -4,9 +4,9 @@ A retro pixel-art reaction game for the browser. Lights flick on and off across 
 
 The setting is inspired by photos of a real residence on a winter night: terracotta, yellow and pale plaster, white-framed windows, bare trees and cold white lamps. The photos themselves are not in the game.
 
-Down on the street, Aman and Kenta go for walks and now and then catch the 88. They, the bus and the four shops are decoration and never affect the game.
+Down on the street, Aman and Kenta go for walks and now and then catch the 88. They, the bus and the four shop boards are decoration and never affect the game.
 
-All artwork is original and drawn by the code. The shots, hits, mistakes, wins and losses use custom recordings; interface blips are synthesised. There are no accounts and no server.
+All artwork is original and drawn by the code. Game starts, hits, mistakes, wins and losses use custom recordings; interface blips are synthesised. Shots are silent, so they never cover the hit sound. There are no accounts and no server.
 
 ## Run it
 
@@ -133,7 +133,7 @@ Lives, combo tiers, countdown length and grace periods are in `src/config/settin
 
 **A new vehicle:** follow `BusArt.js`, and draw it in `drawStreetLife()` in `StreetArt.js`.
 
-**A new shop:** add it to `SHOPS` in `ShopArt.js`.
+**A new shop board:** add it to `BOARDS` in `ShopArt.js`.
 
 ## Sounds
 
@@ -142,7 +142,6 @@ Lives, combo tiers, countdown length and grace periods are in `src/config/settin
 | Group | Plays |
 | --- | --- |
 | `gameStart` | Once when a new game starts |
-| `shoot` | Every shot |
 | `hit` | A cat or golden cat is hit |
 | `miss` | A wrong window, a wrong animal, or an ordinary cat that escaped |
 | `lose` | Once at game over |
@@ -186,6 +185,6 @@ The figures are shares of all runs started. They are estimates, not results from
 ## Known limitations
 
 - Phones work, but the game is designed for a desktop mouse. The score display is small on a phone held upright.
-- On narrow screens some of the shops lie outside the picture.
+- On narrow screens some of the shop boards lie outside the picture.
 - There is no background music.
 - High scores are stored in one browser on one computer.

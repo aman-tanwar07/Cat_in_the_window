@@ -2,11 +2,9 @@
  * Synthesised sounds as data: interface blips, and stand-ins for the recorded
  * sounds in config/audio.js if their files cannot be loaded.
  *
- * tone:  wave, from/to frequency in Hz, start and length in seconds, gain 0-1.
- * noise: filtered hiss; from/to move the filter frequency.
+ * tone: wave, from/to frequency in Hz, start and length in seconds, gain 0-1.
  */
-const tone = (wave, from, to, start, length, gain) => ({ kind: 'tone', wave, from, to, start, length, gain });
-const noise = (from, to, start, length, gain) => ({ kind: 'noise', from, to, start, length, gain });
+const tone = (wave, from, to, start, length, gain) => ({ wave, from, to, start, length, gain });
 const melody = (wave, notes, spacing, length, gain) => notes.map((hz, i) => tone(wave, hz, hz, i * spacing, length, gain));
 
 const C4 = 261.6, G4 = 392, C5 = 523.3, E5 = 659.3, G5 = 784, C6 = 1046.5, E6 = 1318.5;
@@ -16,7 +14,6 @@ export const SOUNDS = Object.freeze({
   select: [tone('square', G5, G5, 0, 0.06, 0.2), tone('square', C6, C6, 0.06, 0.1, 0.2)],
   countdown: [tone('triangle', G4, G4, 0, 0.14, 0.5)],
   go: [tone('triangle', C5, C5, 0, 0.1, 0.45), tone('triangle', G5, G5, 0.08, 0.28, 0.45)],
-  shoot: [tone('square', 980, 190, 0, 0.085, 0.2), noise(4200, 900, 0, 0.05, 0.16)],
   hit: [tone('square', E5, E5, 0.02, 0.06, 0.22), tone('square', C6, C6, 0.075, 0.13, 0.24), tone('triangle', E6, E6, 0.075, 0.18, 0.28)],
   incorrect: [tone('sawtooth', 170, 105, 0.02, 0.24, 0.26), tone('square', 122, 78, 0.02, 0.26, 0.16)],
   combo: melody('square', [C5, E5, G5, C6, E6], 0.05, 0.11, 0.17),
