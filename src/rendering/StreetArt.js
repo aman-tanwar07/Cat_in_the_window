@@ -6,6 +6,7 @@ import { groundLevel } from './layout.js';
 import { drawActor } from './ActorArt.js';
 import { createLayer, disc, rect } from './PixelArt.js';
 import { drawText } from './PixelFont.js';
+import { drawSceneProps } from './SceneArt.js';
 
 /** Depths below the building line, in scene pixels. */
 const ROAD_TOP = 4;
@@ -61,6 +62,8 @@ export function drawStreetLife(ctx, { bus, actors }, view, time) {
   for (const actor of [...actors].sort((a, b) => a.y - b.y)) {
     drawActor(ctx, actor, centre + actor.x, ground + actor.y);
   }
+  const scene = actors.find((actor) => actor.scene)?.scene;
+  if (scene) drawSceneProps(ctx, scene, centre, ground);
 }
 
 let busStop = null;

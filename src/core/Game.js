@@ -256,6 +256,7 @@ export class Game {
       audio.play('hit', { delay: ANSWER_DELAY_S });
       const { golden } = SILHOUETTES[target.type];
       effects.hit(frameOf(window), this.lastShot, { points, multiplier, golden });
+      this.street.comment(true);
       if (reachedNewTier) {
         audio.play('combo');
         hud.announce(`COMBO ×${multiplier}`);
@@ -264,10 +265,12 @@ export class Game {
     session.on('incorrect', ({ window }) => {
       audio.play('miss', { delay: ANSWER_DELAY_S });
       effects.incorrect(frameOf(window));
+      this.street.comment(false);
     });
     session.on('missed', ({ window }) => {
       audio.play('miss');
       effects.missed(frameOf(window));
+      this.street.comment(false);
     });
     session.on('lifeLost', () => hud.loseHeart());
     session.on('blackout', ({ active }) => { if (active) hud.announce('POWER CUT!'); });

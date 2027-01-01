@@ -12,7 +12,7 @@ const DOOR_WIDTH = 16;
 const FRONT_DOOR = BUS_LENGTH / 2 + FRONT_DOOR_X - DOOR_WIDTH / 2;
 const MIDDLE_DOOR = 77;
 const DOOR_TOP = 11;
-const SEATS = [124, 111, 98];
+const SEATS = [124, 111, 98, 64, 51];
 
 const COLORS = {
   body: '#b4bbc0', bodyLight: '#dbe0e2', bodyShade: '#868e94', roof: '#2c3135',

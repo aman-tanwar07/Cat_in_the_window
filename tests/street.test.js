@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BUS_STOP_X, PEOPLE, REACTIONS, STREET } from '../src/config/street.js';
+import { ACTIVITIES, BUS_STOP_X, HABITS, PEOPLE, REACTIONS, STREET } from '../src/config/street.js';
 import { Random, seededSource } from '../src/core/Random.js';
 import { StreetEvents } from '../src/environment/StreetEvents.js';
 
@@ -131,8 +131,10 @@ test('without updates nothing moves, and reset clears a running event', () => {
 });
 
 /** People walking together, well inside the picture. */
-function walkingGroup(seed, everyoneChance = 0) {
-  const street = createStreet(seed, { ...STREET, waitForFriendChance: 0, everyoneChance });
+function walkingGroup(seed, size = 2) {
+  const street = createStreet(seed, {
+    ...STREET, waitForFriendChance: 0, stopChance: 0, groupSizes: [{ size, weight: 1 }],
+  });
   street.update(0, HALF);
   street.start('together');
   for (let i = 0; i < 400; i += 1) street.update(16, HALF);
@@ -153,7 +155,7 @@ test('water only bothers the person it hits, and any reaction ends', () => {
 
 test('all reactions occur, never the same twice in a row, and walks still finish', () => {
   const seen = new Set();
-  for (let seed = 1; seed <= 10; seed += 1) {
+  for (let seed = 1; seed <= 20; seed += 1) {
     const street = walkingGroup(seed);
     let previous = null;
     let frames = 0;
@@ -175,7 +177,7 @@ test('all reactions occur, never the same twice in a row, and walks still finish
 
 test('a soaked group stays together', () => {
   for (let seed = 1; seed <= 20; seed += 1) {
-    const street = walkingGroup(seed, seed % 2);
+    const street = walkingGroup(seed, seed % 2 ? 3 : 2);
     const a = street.actors[0];
     const b = street.actors.at(-1);
     const gap = Math.abs(a.x - b.x);
@@ -204,16 +206,85 @@ test('splashing people at the bus stop never breaks the boarding', () => {
 });
 
 test('everyone takes part in every shared event, in twos and all together', () => {
-  for (const id of ['together', 'crossing', 'catchBus']) {
+  for (const id of ['together', 'crossing', 'catchBus', 'meetUp']) {
     const seen = new Set();
     const sizes = new Set();
-    for (let seed = 1; seed <= 20; seed += 1) {
+    for (let seed = 1; seed <= 40; seed += 1) {
       const present = new Set();
       play(createStreet(seed), id, ({ actors }) => actors.forEach((a) => present.add(a.who)));
       present.forEach((who) => seen.add(who));
       sizes.add(present.size);
     }
     assert.deepEqual([...seen].sort(), [...PEOPLE].sort(), id);
-    assert.deepEqual([...sizes].sort(), [2, 3], id);
+    assert.deepEqual([...sizes].sort(), [2, 3, 5], id);
+  }
+});
+
+test('every activity and habit happens, with the right number of people', () => {
+  const seen = new Set();
+  for (let seed = 1; seed <= 150; seed += 1) {
+    const street = createStreet(seed);
+    for (const id of ['meetUp', 'alone', 'dogWalk', 'catchBus']) {
+      play(street, id, ({ actors }) => {
+        for (const { scene, who } of actors) {
+          if (!scene) continue;
+          seen.add(scene.id);
+          const activity = ACTIVITIES.find((a) => a.id === scene.id);
+          if (activity) {
+            assert.ok(scene.cast.length >= activity.people[0] && scene.cast.length <= activity.people[1]);
+            if (id === 'catchBus') assert.ok(activity.atBusStop, scene.id);
+          } else if (id === 'alone') assert.equal(scene.id, HABITS[who].id);
+        }
+      });
+    }
+  }
+  for (const { id } of [...ACTIVITIES, ...Object.values(HABITS)]) assert.ok(seen.has(id), id);
+  assert.deepEqual(Object.keys(HABITS).sort(), [...PEOPLE].sort());
+});
+
+test('water breaks up an activity, and everyone still gets home', () => {
+  for (let seed = 1; seed <= 20; seed += 1) {
+    for (const id of ['meetUp', 'dogWalk', 'alone']) {
+      const street = createStreet(seed);
+      play(street, id, ({ actors }) => {
+        const actor = actors.find((a) => a.scene && a.scene.age > 400 && !a.reaction);
+        if (!actor) return;
+        const { scene } = actor;
+        street.splash(actor.x, actor.y - 15);
+        assert.ok(scene.isOver);
+        assert.ok(actors.every((a) => a.scene !== scene));
+      });
+    }
+  }
+});
+
+test('people comment on shots now and then, but never while busy', () => {
+  const street = walkingGroup(3);
+  street.config = { ...street.config, commentChance: 1 };
+  street.comment(true);
+  assert.ok(street.actors.every((a) => a.reaction.id === 'cheer'));
+  // Water still gets through.
+  const [actor] = street.actors;
+  street.splash(actor.x, actor.y - 15);
+  assert.ok(actor.reaction.isWet);
+  for (let i = 0; i < 130; i += 1) street.update(16, HALF);
+  street.comment(false);
+  assert.ok(street.actors.every((a) => a.reaction?.id !== 'groan'), 'they pause between comments');
+
+  const busy = createStreet(2, { ...STREET, commentChance: 1 });
+  busy.update(0, HALF);
+  busy.start('meetUp');
+  while (!busy.actors.some((a) => a.scene)) busy.update(16, HALF);
+  busy.comment(true);
+  assert.ok(busy.actors.every((a) => a.reaction === null));
+});
+
+test('people in skirts never fall over', () => {
+  for (let seed = 1; seed <= 300; seed += 1) {
+    const street = walkingGroup(seed);
+    const actor = street.actors.find((a) => ['kimono', 'sailor'].includes(a.who));
+    if (!actor) continue;
+    street.splash(actor.x, actor.y - 15);
+    assert.notEqual(actor.reaction?.id, 'slip');
   }
 });

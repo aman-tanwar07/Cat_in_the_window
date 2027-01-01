@@ -1,4 +1,6 @@
-import { BUS_STOP_X, FRIEND_DISTANCE, PEOPLE, REACTIONS, STREET } from '../config/street.js';
+import {
+  ACTIVITIES, BUS_STOP_X, FRIEND_DISTANCE, HABITS, PEOPLE, REACTIONS, STREET,
+} from '../config/street.js';
 import { Random } from '../core/Random.js';
 
 /** Distances along the bus, measured from its centre. */
@@ -13,6 +15,11 @@ const DOOR_MS = 550;
 /** Half the width and the height of the area where water hits a person. */
 const BODY = { halfWidth: 9, height: 36 };
 const FLEE_SPEED = 2.6;
+/** Room between people who stand together, and for the dog between its owner and the next. */
+const GROUP_GAP = 24;
+const DOG_GAP = 40;
+const COMMENT_MS = 1100;
+const CALM_DOWN_MS = 2500;
 
 /**
  * Plays one street event at a time. Positions are scene pixels from the centre
@@ -28,6 +35,8 @@ export class StreetEvents {
     this.random = random;
     this.edge = 240;
     this.lastReaction = null;
+    this.lastAlone = null;
+    this.lastActivity = null;
     this.reset();
   }
 
@@ -36,12 +45,14 @@ export class StreetEvents {
     this.bus = null;
     this.current = null;
     this.script = null;
+    this.commentPause = 0;
     this.waitMs = this.random.range(this.config.firstDelayMs);
   }
 
   /** halfWidth: distance from the centre of the screen to its edge. */
   update(deltaMs, halfWidth) {
     this.edge = halfWidth + 24;
+    this.commentPause = Math.max(0, this.commentPause - deltaMs);
     this.#updateReactions(deltaMs);
     if (!this.script) {
       this.waitMs -= deltaMs;
@@ -75,25 +86,61 @@ export class StreetEvents {
     return actor;
   }
 
+  /**
+   * The people on the street saw the shot: isHit for a cat, otherwise a mistake.
+   * Whoever is busy with something takes no notice.
+   */
+  comment(isHit) {
+    const free = this.actors.filter((a) => !a.scene && this.#canReact(a));
+    if (free.length === 0 || this.commentPause > 0) return;
+    if (this.random.next() >= this.config.commentChance) return;
+    this.commentPause = this.config.commentPauseMs;
+    const id = isHit ? 'cheer' : 'groan';
+    for (const actor of free) {
+      actor.reaction = { id, stops: true, durationMs: COMMENT_MS, age: 0, isWet: false, isComment: true };
+    }
+  }
+
   #canReact({ reaction, animation }) {
-    return !reaction && animation !== 'board';
+    return (!reaction || reaction.isComment) && animation !== 'board';
   }
 
   #react(actor) {
     const isWalking = ['walk', 'run'].includes(actor.animation);
-    const options = REACTIONS.filter((r) => r.id !== this.lastReaction && (isWalking || !r.walking));
+    const friends = this.actors.filter((a) => (
+      a !== actor && Math.abs(a.x - actor.x) <= FRIEND_DISTANCE && this.#canReact(a)
+    ));
+    const options = REACTIONS.filter((r) => (
+      r.id !== this.lastReaction && (isWalking || !r.walking)
+      && (friends.length > 0 || !r.duel) && !r.notFor?.includes(actor.who)
+    ));
     const reaction = this.random.weighted(options, (r) => r.weight);
     this.lastReaction = reaction.id;
     actor.reaction = { ...reaction, age: 0, isWet: true };
+    this.#breakUp(actor.scene);
 
-    if (!reaction.friend) return;
     // The same duration keeps the group together.
     const { stops, durationMs } = reaction;
-    for (const friend of this.actors) {
-      const isClose = Math.abs(friend.x - actor.x) <= FRIEND_DISTANCE;
-      if (friend === actor || !isClose || !this.#canReact(friend)) continue;
-      friend.reaction = { id: reaction.friend, stops, durationMs, age: 0, isWet: false };
+    const nearest = friends.sort((a, b) => Math.abs(a.x - actor.x) - Math.abs(b.x - actor.x))[0];
+    if (reaction.duel) actor.reaction.target = nearest;
+    for (const friend of friends) {
+      const towards = Math.sign(actor.x - friend.x) || 1;
+      if (reaction.duel) {
+        friend.reaction = {
+          id: friend === nearest ? 'soaked' : 'laugh', stops, durationMs, age: 0, isWet: false, towards,
+        };
+      } else if (reaction.friend) {
+        const id = reaction.friend[Math.floor(this.random.next() * reaction.friend.length)];
+        friend.reaction = { id, stops, durationMs, age: 0, isWet: false, towards };
+      }
     }
+  }
+
+  /** Water ends whatever a group was doing. */
+  #breakUp(scene) {
+    if (!scene) return;
+    scene.isOver = true;
+    for (const actor of scene.cast) actor.scene = null;
   }
 
   #updateReactions(deltaMs) {
@@ -115,23 +162,79 @@ export class StreetEvents {
 
   // --- Events ---------------------------------------------------------------
 
-  * kentaAlone() {
-    yield* this.#stroll([this.#actor('kenta', this.#side())]);
-  }
-
-  * amanAlone() {
-    yield* this.#stroll([this.#actor('aman', this.#side())]);
-  }
-
-  * kotaAlone() {
-    yield* this.#stroll([this.#actor('kota', this.#side())]);
+  /** Someone walks by, and often stops for a habit of theirs. */
+  * alone() {
+    const who = this.random.shuffled(PEOPLE.filter((name) => name !== this.lastAlone))[0];
+    this.lastAlone = who;
+    const side = this.#side();
+    const actor = this.#actor(who, side);
+    if (this.random.next() < this.config.habitChance) {
+      yield* this.#walkTo(actor, this.#spot());
+      yield* this.#play(HABITS[who], [actor]);
+      actor.facing = -side;
+    }
+    yield* this.#stroll([actor]);
   }
 
   * together() {
     const side = this.#side();
     const group = this.#group();
-    if (this.random.next() < this.config.waitForFriendChance) yield* this.#meetFirst(group, side);
-    else yield* this.#stroll(this.#line(group, side, 20 + this.random.next() * 8));
+    if (this.random.next() < this.config.waitForFriendChance) {
+      yield* this.#meetFirst(group, side);
+      return;
+    }
+    const gap = 20 + this.random.next() * 8;
+    const actors = this.#line(group, side, gap);
+    if (this.random.next() < this.config.stopChance) {
+      const first = this.#spot() - side * ((group.length - 1) * gap) / 2;
+      yield* this.#all(actors.map((actor, i) => this.#arriveAt(actor, first + side * i * gap)));
+      yield* this.#play(this.#pickActivity(actors), actors);
+      actors.forEach((actor) => { actor.facing = -side; });
+    }
+    yield* this.#stroll(actors);
+  }
+
+  /** Friends come from both sides, greet, do something, say goodbye and part. */
+  * meetUp() {
+    const group = this.#group();
+    const side = this.#side();
+    const firstHalf = Math.ceil(group.length / 2);
+    const here = this.#line(group.slice(0, firstHalf), side, GROUP_GAP);
+    const there = this.#line(group.slice(firstHalf), -side, GROUP_GAP, 1);
+    const spot = this.#spot();
+    yield* this.#all([
+      ...here.map((actor, i) => this.#arriveAt(actor, spot + side * GROUP_GAP * (i + 0.5))),
+      ...there.map((actor, i) => this.#arriveAt(actor, spot - side * GROUP_GAP * (i + 0.5))),
+    ]);
+    const everyone = [...here, ...there];
+    const faceEachOther = () => everyone.forEach((actor) => { actor.facing = Math.sign(spot - actor.x); });
+    yield* this.#play({ id: 'greet', durationMs: 2400 }, everyone);
+    faceEachOther();
+    yield* this.#play(this.#pickActivity(everyone), everyone);
+    faceEachOther();
+    yield* this.#play({ id: 'goodbye', durationMs: 1800 }, everyone);
+    here.forEach((actor) => { actor.facing = side; });
+    there.forEach((actor) => { actor.facing = -side; });
+    yield* this.#stroll(everyone);
+  }
+
+  /** Someone is out with the dog, and friends stop to pet it. */
+  * dogWalk() {
+    const group = this.#group().slice(0, 3);
+    const side = this.#side();
+    const owner = this.#actor(group[0], side);
+    owner.hasDog = true;
+    const friends = this.#line(group.slice(1), -side, GROUP_GAP, 1);
+    const spot = this.#spot();
+    yield* this.#all([
+      this.#arriveAt(owner, spot + (side * DOG_GAP) / 2),
+      ...friends.map((actor, i) => this.#arriveAt(actor, spot - side * (DOG_GAP / 2 + i * GROUP_GAP))),
+    ]);
+    yield* this.#play({ id: 'pet', durationMs: 4800 }, [owner, ...friends]);
+    yield* this.#play({ id: 'goodbye', durationMs: 1800 }, [owner, ...friends]);
+    owner.facing = -side;
+    friends.forEach((actor) => { actor.facing = side; });
+    yield* this.#stroll([owner, ...friends]);
   }
 
   /** One arrives early, waits for the rest, and they go on together. */
@@ -146,17 +249,30 @@ export class StreetEvents {
     early.facing = side;
     this.#stand(early, 'idle');
     yield* this.#all(late.map((actor, i) => this.#arriveAt(actor, spot + side * 22 * (i + 1))));
-    yield* this.#pause(700);
+    yield* this.#play({ id: 'greet', durationMs: 2000 }, [early, ...late]);
     late.forEach((actor) => { actor.speed = early.speed; });
     early.facing = -side;
     yield* this.#stroll([early, ...late]);
   }
 
-  /** They come from both sides and pass each other. */
+  /** They come from both sides and wave as they pass each other. */
   * crossing() {
     const [first, ...rest] = this.#group();
     const side = this.#side();
-    yield* this.#stroll([this.#actor(first, side), ...this.#line(rest, -side, 22, 1)]);
+    const one = this.#actor(first, side);
+    const others = this.#line(rest, -side, 22, 1);
+    yield* this.#all([this.#stroll([one, ...others]), this.#hail(one, others[0])]);
+  }
+
+  /** Both wave without stopping, once they are close. */
+  * #hail(a, b) {
+    while (Math.abs(a.x - b.x) > 46) {
+      if (Math.abs(a.x) > this.edge && a.x * a.facing > 0) return;
+      yield;
+    }
+    for (const actor of [a, b]) {
+      if (!actor.reaction) actor.reaction = { id: 'hail', stops: false, durationMs: 1400, age: 0, isWet: false, isComment: true };
+    }
   }
 
   * busPassing() {
@@ -191,7 +307,8 @@ export class StreetEvents {
     yield* this.#all(actors.map((actor, i) => this.#walkTo(actor, spots[i])));
     actors[0].facing = -1;
     actors.forEach((actor, i) => this.#stand(actor, i === 0 ? 'wait' : 'idle'));
-    yield* this.#pause(this.random.range([1800, 3600]));
+    yield* this.#pause(this.random.range([1200, 2400]));
+    yield* this.#play(this.#pickActivity(actors, true), actors);
     // The bus comes from the left, so everyone looks that way.
     actors.forEach((actor) => { actor.facing = -1; this.#stand(actor, 'look'); });
     const bus = this.#createBus(1);
@@ -285,15 +402,54 @@ export class StreetEvents {
 
   // --- People ---------------------------------------------------------------
 
+  /** Waits for reactions to end, but not forever, so constant shooting never blocks the street. */
+  * #calmDown(cast) {
+    for (let t = 0; t < CALM_DOWN_MS && cast.some((actor) => actor.reaction?.stops);) t += yield;
+  }
+
   /** Left or right edge of the screen, as -1 or 1. */
   #side() {
     return this.random.next() < 0.5 ? -1 : 1;
   }
 
-  /** Who takes part: everyone, or a random two. */
+  /** Who takes part. */
   #group() {
     const people = this.random.shuffled(PEOPLE);
-    return this.random.next() < this.config.everyoneChance ? people : people.slice(0, 2);
+    return people.slice(0, this.random.weighted(this.config.groupSizes, (g) => g.weight).size);
+  }
+
+  /** Somewhere around the middle, where everyone fits on the screen. */
+  #spot() {
+    const reach = Math.max(0, Math.min(110, this.edge - 100));
+    return this.random.range([-reach, reach]);
+  }
+
+  /** Something this group can do, other than last time. */
+  #pickActivity(actors, atBusStop = false) {
+    const options = ACTIVITIES.filter(({ id, people: [min, max], atBusStop: fits }) => (
+      id !== this.lastActivity && actors.length >= min && actors.length <= max && (fits || !atBusStop)
+    ));
+    const activity = this.random.weighted(options, (a) => a.weight);
+    this.lastActivity = activity.id;
+    return activity;
+  }
+
+  /**
+   * People standing still do something together. All of them share one scene, so
+   * their moves fit together: { id, age, durationMs, seed, cast, isOver }.
+   */
+  * #play({ id, durationMs }, cast) {
+    cast.forEach((actor) => this.#stand(actor, 'idle'));
+    yield* this.#calmDown(cast);
+    const scene = { id, age: 0, durationMs, seed: this.random.next(), cast, isOver: false };
+    cast.forEach((actor) => { actor.scene = scene; });
+    while (scene.age < durationMs && !scene.isOver) {
+      const ms = yield;
+      if (!scene.isOver) scene.age += ms;
+      this.#advanceStanding(ms);
+    }
+    cast.forEach((actor) => { actor.scene = null; });
+    yield* this.#calmDown(cast);
   }
 
   /** People who enter one behind the other at the same speed. */
@@ -320,8 +476,12 @@ export class StreetEvents {
       phase: this.random.next() * 8,
       speed: this.random.range(this.config.walkSpeed),
       fade: 0,
-      /** While reacting to water: { id, age, durationMs, stops, isWet }. */
+      /** Out with the dog. */
+      hasDog: false,
+      /** While reacting to water or the player: { id, age, durationMs, stops, isWet }. */
       reaction: null,
+      /** While doing something, see #play. */
+      scene: null,
     };
     this.actors.push(actor);
     return actor;
